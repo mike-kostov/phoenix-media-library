@@ -75,6 +75,13 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
   `--reextract`.
 
 ### Fixed
+- Files on S3 are stored with their content type. Only direct uploads
+  had one, so browsers had to guess what the others are, an SVG wasn't shown,
+  and a PDF was always downloaded. Images, videos, audio and
+  PDFs now open in the browser. Everything else is stored as an attachment:
+  opened by its URL it is downloaded, as before, so a script in an SVG or
+  HTML file doesn't run on the bucket's domain. Files already stored keep
+  their old type; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
 - On local disks, a file that is replaced, as `doctor --rebuild` does, is
   there in full at every moment. Someone who opened it while it was written
   got a part of it, and it stayed like that if the app stopped meanwhile.

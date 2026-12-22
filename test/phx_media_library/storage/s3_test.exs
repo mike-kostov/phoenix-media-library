@@ -53,7 +53,7 @@ defmodule PhxMediaLibrary.Storage.S3Test do
       post = create_test_post()
       photo = create_phone_photo()
       on_exit(fn -> File.rm(photo) end)
-      key = "posts/#{post.id}/#{Ecto.UUID.generate()}/photo.jpg"
+      key = "posts/#{post.id}/#{Ecto.UUID.generate()}/photo.sent"
       :ok = S3.put(key, File.read!(photo), s3)
 
       disks = Application.get_env(:phx_media_library, :disks)
@@ -71,13 +71,92 @@ defmodule PhxMediaLibrary.Storage.S3Test do
       assert_type(key, s3, media.size, "image/jpeg", "max-age=60")
 
       # As it was sent, for the doctor to clean.
-      :ok = S3.put(key, File.read!(photo), s3)
+      :ok = S3.put(key, File.read!(photo), [content_type: "application/octet-stream"] ++ s3)
       sent = PhxMediaLibrary.Pipeline.describe(File.read!(photo))
       {:ok, media} = PhxMediaLibrary.Media.save_changes(media, sent)
       assert_type(key, s3, media.size, "application/octet-stream", nil)
 
       assert {:ok, media} = PhxMediaLibrary.Pipeline.strip_original(media)
       assert_type(key, s3, media.size, "image/jpeg", "max-age=60")
+    end
+
+    test "files are stored with the type of their extension", %{prefix: prefix, s3: s3} do
+      for {name, type, disposition} <- [
+            {"photo.JPG", "image/jpeg", nil},
+            {"photo.avif", "image/avif", nil},
+            {"clip.mp4", "video/mp4", nil},
+            {"song.mp3", "audio/mpeg", nil},
+            {"report.pdf", "application/pdf", nil},
+            # A script in these would run on the bucket's domain.
+            {"logo.svg", "image/svg+xml", "attachment"},
+            {"page.html", "text/html", "attachment"},
+            {"feed.xml", "text/xml", "attachment"},
+            {"data.zip", "application/zip", "attachment"},
+            {"noext", "application/octet-stream", "attachment"}
+          ],
+          content <- ["content", {:stream, ["content"]}] do
+        path = "#{prefix}/#{name}"
+        :ok = S3.put(path, content, s3)
+        headers = headers(path, s3)
+        assert {name, headers["content-type"]} == {name, type}
+        assert {name, headers["content-disposition"]} == {name, disposition}
+      end
+
+      # The type a caller knows wins, also for the disposition.
+      :ok = S3.put("#{prefix}/a.jpg", "<svg/>", [content_type: "image/svg+xml"] ++ s3)
+      headers = headers("#{prefix}/a.jpg", s3)
+
+      assert {headers["content-type"], headers["content-disposition"]} ==
+               {"image/svg+xml", "attachment"}
+    end
+
+    test "an upload has the type of its content, also once it is renamed", %{s3: s3} do
+      add_disk(:typed, s3)
+      # MIME doesn't know .m4a.
+      path = create_temp_file(<<0, 0, 0, 32, "ftypM4A ", 0::160>>, "memo.m4a")
+      on_exit(fn -> File.rm(path) end)
+
+      {:ok, media} =
+        create_test_post()
+        |> PhxMediaLibrary.add(path)
+        |> PhxMediaLibrary.to_collection(:unverified, disk: :typed)
+
+      assert media.mime_type =~ "audio/"
+      path = PhxMediaLibrary.PathGenerator.relative_path(media, nil)
+      assert headers(path, s3)["content-type"] == media.mime_type
+
+      # As it was stored before file naming.
+      old = %{media | file_name: "Memo.m4a"}
+      :ok = S3.put(PhxMediaLibrary.PathGenerator.relative_path(old, nil), "memo", s3)
+      {:ok, renamed} = PhxMediaLibrary.Pipeline.rename(old)
+
+      headers = headers(PhxMediaLibrary.PathGenerator.relative_path(renamed, nil), s3)
+      assert headers["content-type"] == media.mime_type
+      refute headers["content-disposition"]
+    end
+
+    test "every file made of an upload has its type", %{s3: s3} do
+      add_disk(:typed, s3)
+      photo = create_temp_image(width: 800, height: 600)
+      on_exit(fn -> File.rm(photo) end)
+
+      {:ok, media} =
+        create_test_post()
+        |> PhxMediaLibrary.add(photo)
+        |> PhxMediaLibrary.to_collection(:any_image, disk: :typed)
+
+      media = PhxMediaLibrary.TestRepo.reload!(media)
+      paths = PhxMediaLibrary.Media.owned_paths(media)
+
+      types =
+        for path <- paths do
+          headers = headers(path, s3)
+          refute headers["content-disposition"]
+          assert headers["content-type"] == MIME.from_path(path)
+          headers["content-type"]
+        end
+
+      assert Enum.sort(Enum.uniq(types)) == ~w(image/avif image/png image/webp)
     end
 
     test "uploads send no ACL unless the disk sets one", %{prefix: prefix, s3: s3} do
@@ -209,14 +288,24 @@ defmodule PhxMediaLibrary.Storage.S3Test do
     end
   end
 
+  defp add_disk(name, s3) do
+    disks = Application.get_env(:phx_media_library, :disks)
+    Application.put_env(:phx_media_library, :disks, disks ++ [{name, [adapter: S3] ++ s3}])
+    on_exit(fn -> Application.put_env(:phx_media_library, :disks, disks) end)
+  end
+
   defp assert_type(key, s3, size, type, cache_control) do
+    headers = headers(key, s3)
+    assert headers["content-length"] == "#{size}"
+    assert headers["content-type"] == type
+    assert headers["cache-control"] == cache_control
+  end
+
+  defp headers(key, s3) do
     {:ok, %{headers: headers}} =
       s3[:bucket] |> ExAws.S3.head_object(key) |> ExAws.request(Ministack.ex_aws_config(s3))
 
-    headers = Map.new(headers, fn {name, value} -> {String.downcase(name), value} end)
-    assert List.wrap(headers["content-length"]) == ["#{size}"]
-    assert List.wrap(headers["content-type"]) == [type]
-    assert List.wrap(headers["cache-control"]) == List.wrap(cache_control)
+    Map.new(headers, fn {name, value} -> {String.downcase(name), value |> List.wrap() |> hd()} end)
   end
 
   defp assert_completes(post, key, s3) do

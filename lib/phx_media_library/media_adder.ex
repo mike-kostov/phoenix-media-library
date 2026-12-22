@@ -677,7 +677,7 @@ defmodule PhxMediaLibrary.MediaAdder do
 
     # Stream file to storage while computing checksum in a single pass.
     # This avoids loading the entire file into memory.
-    with {:ok, checksum} <- stream_and_checksum(storage, storage_path, file_info.path) do
+    with {:ok, checksum} <- stream_and_checksum(storage, storage_path, file_info) do
       attrs = Map.merge(attrs, %{checksum: checksum, checksum_algorithm: "sha256"})
       {:ok, struct(Media, Map.put(attrs, :id, record_id(opts)))}
     end
@@ -726,7 +726,7 @@ defmodule PhxMediaLibrary.MediaAdder do
   # The 64 KB chunk size balances memory usage and syscall overhead.
   @stream_chunk_size 64 * 1024
 
-  defp stream_and_checksum(storage, storage_path, file_path) do
+  defp stream_and_checksum(storage, storage_path, file_info) do
     # We use a process dictionary key to thread the hash state through the
     # stream because Enum.reduce inside a stream is not composable with
     # StorageWrapper.put which expects {:stream, enumerable}.
@@ -735,7 +735,7 @@ defmodule PhxMediaLibrary.MediaAdder do
     Process.put(hash_key, :crypto.hash_init(:sha256))
 
     checksumming_stream =
-      file_path
+      file_info.path
       |> File.stream!(@stream_chunk_size)
       |> Stream.map(fn chunk ->
         state = Process.get(hash_key)
@@ -743,7 +743,11 @@ defmodule PhxMediaLibrary.MediaAdder do
         chunk
       end)
 
-    result = StorageWrapper.put(storage, storage_path, {:stream, checksumming_stream})
+    # The type found in the content, as not every extension says it.
+    result =
+      StorageWrapper.put(storage, storage_path, {:stream, checksumming_stream},
+        content_type: file_info.mime_type
+      )
 
     hash_state = Process.delete(hash_key)
 

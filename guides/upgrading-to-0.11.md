@@ -238,6 +238,28 @@ Conversions show the first frame, as before. An animation whose original
 - `reorder/3` with only some of a collection's IDs puts the other items
   after them. An invalid ID is ignored instead of raising.
 
+### Files on S3
+
+Files are stored with their content type, which only direct uploads had.
+Opened by their URL, images, videos, audio and PDFs show in the browser, where
+they may have been downloaded before. Everything else, SVG and HTML included,
+is still downloaded, and an SVG now shows in an `<img>`
+([Storage](storage.md#content-types-on-s3)).
+
+Files already stored keep the type they have until they are stored again.
+Browsers show JPEG, PNG, WebP and AVIF without it, so most apps have nothing
+to do. To give them one, copy the objects onto themselves with their
+new headers, one extension at a time, for example with the AWS CLI. The copy
+loses what you don't repeat, so add `--cache-control` and `--acl` if your disk
+sets `cache_control:` or `acl:`; without its ACL, a public file becomes
+private. Other providers need `--endpoint-url`:
+
+```bash
+aws s3 cp s3://my-bucket/ s3://my-bucket/ --recursive \
+  --exclude "*" --include "*.svg" --metadata-directive REPLACE \
+  --content-type image/svg+xml --content-disposition attachment
+```
+
 ### Temporary files
 
 Temporary files can be read only by the user your app runs as, and have

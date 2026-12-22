@@ -174,6 +174,18 @@ to choose another), sent as an ASCII `filename` plus the exact UTF-8
 part of the signature; unsigned download URLs use the stored name, since
 anyone could change it.
 
+### Content types on S3
+
+The adapter stores each file with its content type. Images, videos, audio and PDFs open in the browser. Everything else, SVG and HTML
+included, is stored with `Content-Disposition: attachment`: opened by its URL
+it is downloaded, so a script in it never runs on the bucket's domain. An SVG
+is still shown in an `<img>`.
+
+A file the browser sends straight to the bucket
+([Direct uploads](#direct-uploads-to-s3)) has the type it was signed with and no
+`Content-Disposition`. If such a collection accepts SVG or HTML, serve the
+bucket from a domain of its own, not one your app has cookies on.
+
 ## Caching
 
 Media files rarely change, so browsers and CDNs can keep them for a long
