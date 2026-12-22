@@ -581,7 +581,7 @@ defmodule PhxMediaLibrary.Pipeline do
                  Media.original_file_name(media)
                )
            ) do
-      Enum.each(Map.keys(moves), &StorageWrapper.delete(storage, &1))
+      StorageWrapper.delete_many(storage, Map.keys(moves))
       {:ok, updated}
     end
   end

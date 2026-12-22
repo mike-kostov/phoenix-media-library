@@ -806,7 +806,7 @@ defmodule PhxMediaLibrary.MediaAdder do
     with {:error, _} <- result do
       storage = Config.storage_adapter(derived.disk)
       kept = if replacing, do: Media.owned_paths(replacing), else: []
-      Enum.each(Media.owned_paths(derived) -- kept, &StorageWrapper.delete(storage, &1))
+      StorageWrapper.delete_many(storage, Media.owned_paths(derived) -- kept)
       result
     end
   end

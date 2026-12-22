@@ -50,12 +50,9 @@ defmodule PhxMediaLibrary.Transfer do
   @spec move(Media.t(), Ecto.Schema.t(), atom(), keyword()) :: {:ok, Media.t()} | {:error, term()}
   def move(%Media{} = media, model, collection_name, opts \\ []) do
     with {:ok, moved} <- add_again(media, model, collection_name, [replacing: media] ++ opts) do
-      storage = Config.storage_adapter(media.disk)
-
-      Enum.each(
-        Media.owned_paths(media) -- Media.owned_paths(moved),
-        &StorageWrapper.delete(storage, &1)
-      )
+      media.disk
+      |> Config.storage_adapter()
+      |> StorageWrapper.delete_many(Media.owned_paths(media) -- Media.owned_paths(moved))
 
       {:ok, moved}
     end

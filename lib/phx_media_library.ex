@@ -619,7 +619,7 @@ defmodule PhxMediaLibrary do
       [:phx_media_library, :batch],
       %{operation: :purge_trashed, count: length(trashed_items)},
       fn ->
-        Enum.each(trashed_items, &Media.delete_files/1)
+        Media.delete_files(trashed_items)
 
         {count, _} =
           query
@@ -715,8 +715,7 @@ defmodule PhxMediaLibrary do
         [:phx_media_library, :batch],
         %{operation: :clear_collection, count: length(media_items)},
         fn ->
-          # Delete files from storage for each item
-          Enum.each(media_items, &Media.delete_files/1)
+          Media.delete_files(media_items)
 
           # Then the records
           count = on_rows_of(rows, media_items, &Config.repo().delete_all(&1))
@@ -778,8 +777,7 @@ defmodule PhxMediaLibrary do
         [:phx_media_library, :batch],
         %{operation: :clear_media, count: length(media_items)},
         fn ->
-          # Delete files from storage for each item
-          Enum.each(media_items, &Media.delete_files/1)
+          Media.delete_files(media_items)
 
           # Then the records
           count = on_rows_of(rows, media_items, &Config.repo().delete_all(&1))
