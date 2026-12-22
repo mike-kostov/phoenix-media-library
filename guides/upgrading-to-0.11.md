@@ -77,9 +77,9 @@ can.
 ### 4. Decide what uploaded images keep
 
 JPEG, PNG, WebP, AVIF and HEIC uploads are now stored without their GPS
-position, other EXIF, XMP, IPTC and comments (ADR-029). The picture and its
-color profile stay the same, and `metadata["exif"]` still has the camera and
-the date. Most apps want this and have nothing to do.
+position, other EXIF, XMP, IPTC and comments (ADR-029). The picture looks the
+same, in HDR too, and `metadata["exif"]` still has the camera and the date.
+Most apps want this and have nothing to do.
 
 If your users need the file exactly as they uploaded it, such as in an
 archive for photographers, say so before you deploy, for the app or for one
@@ -91,7 +91,7 @@ config :phx_media_library, strip_metadata: false
 collection :archive, strip_metadata: false
 ```
 
-`:gps`, `:metadata` or `[:gps, :metadata]` remove less than everything
+The default is `[:gps, :exif, :editor_meta]`; a shorter list removes less
 ([Phone photos](collections-and-conversions.md#phone-photos-and-their-metadata)).
 
 ### 5. Check your body limits, if you update Plug
@@ -210,7 +210,7 @@ media preloaded, 0.10 may have left files in storage. On a local disk,
   `metadata["exif"]["orientation"]`, remove that.
 - Files made from a photo carry no EXIF, XMP or IPTC, so no GPS position,
   camera or copyright note either. The uploaded image is stored without them
-  too, and without the video of a motion photo or the HDR gain map of a JPEG.
+  too, and without the video of a motion photo. It keeps its HDR.
 - `media.size` and `media.checksum` are those of the stored file, so they can
   differ from the file the user has. A `:checksum` you pass to
   `complete_external_upload/4` is replaced when the file changed.

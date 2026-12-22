@@ -432,11 +432,11 @@ those of the photo as shown, after its EXIF orientation is applied.
 
 The metadata is then removed from the image itself before it is stored, so a
 photo that is downloaded doesn't say where it was taken. `strip_metadata:`
-changes that
+lists what goes, and `false` keeps everything
 ([Phone photos](collections-and-conversions.md#phone-photos-and-their-metadata)):
 
 ```elixir
-config :phx_media_library, strip_metadata: false   # default: true
+config :phx_media_library, strip_metadata: [:gps, :exif, :editor_meta]   # the default
 ```
 
 Image dimensions and EXIF data require the optional `:image` dependency.

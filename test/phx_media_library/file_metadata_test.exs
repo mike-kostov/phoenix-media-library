@@ -7,7 +7,7 @@ defmodule PhxMediaLibrary.FileMetadataTest do
   alias PhxMediaLibrary.FileMetadata
   alias Vix.Vips.Image, as: VipsImage
 
-  @all [:exif, :metadata]
+  @all [:gps, :exif, :editor_meta]
   @heic Path.expand("../fixtures/phone.heic", __DIR__)
 
   # The position as EXIF holds it: 42/1, 41/1, 30/1.
@@ -44,19 +44,28 @@ defmodule PhxMediaLibrary.FileMetadataTest do
         assert FileMetadata.strip(stripped, [:gps]) == :unchanged
       end
 
-      test ":metadata leaves the EXIF, position included", %{content: content} do
-        assert {:ok, stripped} = FileMetadata.strip(content, [:metadata])
+      test ":editor_meta leaves the EXIF, position included", %{content: content} do
+        assert {:ok, stripped} = FileMetadata.strip(content, [:editor_meta])
 
         assert "exif-ifd3-GPSLatitude" in fields(stripped)
         assert "exif-ifd0-Make" in fields(stripped)
         refute stripped =~ "xmpmeta"
         refute stripped =~ "Photoshop"
         assert same_picture?(stripped, content)
-        assert FileMetadata.strip(stripped, [:metadata]) == :unchanged
+        assert FileMetadata.strip(stripped, [:editor_meta]) == :unchanged
       end
 
-      test ":gps and :metadata together leave the camera", %{content: content} do
-        assert {:ok, stripped} = FileMetadata.strip(content, [:gps, :metadata])
+      test ":exif leaves what editors wrote", %{content: content} do
+        assert {:ok, stripped} = FileMetadata.strip(content, [:exif])
+
+        refute Enum.any?(fields(stripped), &(&1 =~ ~r/GPS|Make/))
+        assert "xmp-data" in fields(stripped)
+        assert same_picture?(stripped, content)
+        assert FileMetadata.strip(stripped, [:exif]) == :unchanged
+      end
+
+      test ":gps and :editor_meta together leave the camera", %{content: content} do
+        assert {:ok, stripped} = FileMetadata.strip(content, [:gps, :editor_meta])
 
         refute Enum.any?(fields(stripped), &(&1 =~ "GPS"))
         assert "exif-ifd0-Make" in fields(stripped)
@@ -117,7 +126,7 @@ defmodule PhxMediaLibrary.FileMetadataTest do
   test "a WebP says which metadata is left in it" do
     webp = read(create_phone_photo(format: :webp, orientation: 1))
 
-    for {parts, exif, xmp} <- [{@all, 0, 0}, {[:metadata], 1, 0}, {[:gps], 1, 1}] do
+    for {parts, exif, xmp} <- [{@all, 0, 0}, {[:editor_meta], 1, 0}, {[:gps], 1, 1}] do
       assert <<"RIFF", _::32, "WEBPVP8X", 10::32-little, _::4, ^exif::1, ^xmp::1, _::bitstring>> =
                stripped(webp, parts)
     end
@@ -170,7 +179,7 @@ defmodule PhxMediaLibrary.FileMetadataTest do
 
       jpeg = with_segments([{0xE1, ["Exif\0\0", exif]}])
 
-      for parts <- [[:gps], [:metadata]] do
+      for parts <- [[:gps], [:editor_meta]] do
         stripped = stripped(jpeg, parts)
         refute stripped =~ "42,41.5N"
         assert "exif-ifd0-Make" in fields(stripped)
@@ -179,7 +188,7 @@ defmodule PhxMediaLibrary.FileMetadataTest do
       # Without a position, it is an editor's.
       jpeg = with_segments([{0xE1, ["Exif\0\0", String.replace(exif, "GPSL", "Abcd")]}])
       assert FileMetadata.strip(jpeg, [:gps]) == :unchanged
-      refute stripped(jpeg, [:metadata]) =~ "xmpmeta"
+      refute stripped(jpeg, [:editor_meta]) =~ "xmpmeta"
     end
 
     test "goes with all EXIF when its table points nowhere" do
@@ -201,10 +210,10 @@ defmodule PhxMediaLibrary.FileMetadataTest do
     test "is edited like other EXIF", %{png: png} do
       with_exif = png.([raw_profile("exif", "Exif\0\0" <> tiff(:big))])
 
-      assert FileMetadata.strip(with_exif, [:metadata]) == :unchanged
+      assert FileMetadata.strip(with_exif, [:editor_meta]) == :unchanged
       assert FileMetadata.strip(with_exif, @all) == {:ok, png.([])}
 
-      for parts <- [[:gps], [:gps, :metadata]] do
+      for parts <- [[:gps], [:gps, :editor_meta]] do
         stripped = stripped(with_exif, parts)
         assert checksums_right?(stripped)
         assert [_, compressed] = String.split(stripped, "Raw profile type exif\0\0")
@@ -215,6 +224,14 @@ defmodule PhxMediaLibrary.FileMetadataTest do
         assert exif =~ "Apple Camera"
         refute exif =~ @position_big
       end
+    end
+
+    test "goes with :exif, each tag of it too", %{png: png} do
+      title = chunk("tEXt", "Title\0Vitosha")
+      tags = [chunk("tEXt", "exif:Make\0Apple"), chunk("iTXt", "exif:GPSLatitude\0\0\0\0\00042")]
+      with_exif = png.([tags, raw_profile("exif", "Exif\0\0" <> tiff(:big)), title])
+
+      assert FileMetadata.strip(with_exif, [:exif]) == {:ok, png.([title])}
     end
 
     test "is next to other profiles, of which the colors stay", %{png: png} do
@@ -269,7 +286,7 @@ defmodule PhxMediaLibrary.FileMetadataTest do
     test "loses the video of a motion photo, wherever it is", %{heic: heic, video: video} do
       motion = box("ftyp", "isom\0\0\0\0isom") <> box("mdat", "frames") <> video
 
-      for parts <- [@all, [:gps], [:gps, :metadata]],
+      for parts <- [@all, [:gps], [:gps, :editor_meta]],
           extra <- [box("mpvd", motion), motion, box("sefd", "©xyz+42.6977"), motion <> video],
           do: assert(stripped(heic <> extra, parts) == stripped(heic, parts))
     end
@@ -290,7 +307,7 @@ defmodule PhxMediaLibrary.FileMetadataTest do
 
       credentials = box("uuid", "0123456789abcdef c2pa")
       assert stripped(heic <> credentials, [:gps]) =~ "c2pa"
-      refute stripped(heic <> credentials, [:metadata]) =~ "c2pa"
+      refute stripped(heic <> credentials, [:editor_meta]) =~ "c2pa"
     end
 
     test "with a movie is cleaned in there, or refused", %{heic: heic, video: video} do
@@ -327,6 +344,16 @@ defmodule PhxMediaLibrary.FileMetadataTest do
       assert FileMetadata.strip(shared, @all) == {:error, :malformed}
     end
 
+    test "that shares metadata with a box that goes is refused" do
+      heic = heif([{"mime", "application/json\0", String.duplicate("a", 100)}], "")
+      {at, 100} = :binary.match(heic, String.duplicate("a", 100))
+      # The item starts in the box after the picture's data.
+      position = <<at::32, 100::32>>
+      assert [start, rest] = String.split(heic, position)
+      heic = start <> <<at + 60::32, 100::32>> <> rest <> box("uuid", String.duplicate("b", 80))
+      assert FileMetadata.strip(heic, [:editor_meta]) == {:error, :malformed}
+    end
+
     test "is read where its items are within its own boxes" do
       exif = <<0::32, tiff(:big)::binary>>
       infe = box("infe", <<2, 0::24, 1::16, 0::16, "Exif", 0>>)
@@ -353,6 +380,30 @@ defmodule PhxMediaLibrary.FileMetadataTest do
     test "loses a second list of items, which nobody reads", %{heic: heic} do
       assert FileMetadata.strip(stripped(heic, @all) <> box("meta", "GPSLatitude"), @all) ==
                {:ok, stripped(heic, @all)}
+    end
+
+    test "loses text before its EXIF, and stays turned when there is little room" do
+      turned = FileMetadata.exif(maker_note(6), [:exif])
+
+      # Both numbers in the same eight bytes.
+      short =
+        <<"MM", 42::16, 8::32, 2::16, 0x0112::16, 3::16, 1::32, 6::16, 0::16, 0x8769::16, 4::16,
+          1::32, 38::32, 0::32, 1::16, 0x927C::16, 7::16, 44::32, 56::32, 0::32, "Apple iOS\0",
+          1::16, "MM", 2::16, 0x21::16, 10::16, 1::32, 0::32, 0x30::16, 10::16, 1::32, 0::32>>
+
+      apple = {"mime", "application/rdf+xml\0", ~s(<a HDRGainMap:HDRGainMapVersion="65536"/>)}
+
+      for {data, more} <- [
+            {<<17::32, "Vitosha, at home,", turned::binary>>, []},
+            {<<6::32, "Exif\0\0", turned::binary>>, []},
+            {<<0::32, short::binary>>, [apple]}
+          ] do
+        heic = heif([{"Exif", "", data} | more], "")
+        stripped = stripped(heic, @all)
+        refute stripped =~ "Vitosha"
+        assert stripped =~ turned
+        assert FileMetadata.strip(stripped, @all) == :unchanged
+      end
     end
 
     test "with extents beyond number is refused" do
@@ -510,9 +561,9 @@ defmodule PhxMediaLibrary.FileMetadataTest do
       assert byte_size(stripped) == byte_size(jpeg)
     end
 
-    test "goes with :metadata, which describes it", %{gain_map: gain_map} do
-      jpeg = with_segments([{0xE2, "MPF\0index"}]) <> gain_map
-      assert FileMetadata.strip(jpeg, [:metadata]) == {:ok, plain_jpeg()}
+    test "goes with :editor_meta, as a preview shows what an editor cut off" do
+      jpeg = with_segments([{0xE2, "MPF\0index"}]) <> with_segments([{0xFE, "preview"}])
+      assert FileMetadata.strip(jpeg, [:editor_meta]) == {:ok, plain_jpeg()}
     end
 
     test "is found after much space, which is quick to skip", %{gain_map: gain_map} do
@@ -525,6 +576,288 @@ defmodule PhxMediaLibrary.FileMetadataTest do
     test "the video of a motion photo goes, as it has a position too" do
       jpeg = plain_jpeg() <> <<0, 0, 0, 24, "ftypmp42", "©xyz+42.69+23.32/">>
       assert FileMetadata.strip(jpeg, [:gps]) == {:ok, plain_jpeg()}
+    end
+  end
+
+  # A small picture after the photo, and numbers that say how much brighter it
+  # makes the photo. Google's and Apple's readers find it by the index.
+  describe "an HDR photo" do
+    @xmp "http://ns.adobe.com/xap/1.0/\0"
+    @iso "urn:iso:std:iso:ts:21496:-1\0"
+    @apple_image "urn:com:apple:photo:2020:aux:hdrgainmap"
+
+    @adobe ~s(<rdf:Description dc:title="Vitosha" hdrgm:Version="1.0" ) <>
+             ~s(hdrgm:GainMapMax="2.3" hdrgm:BaseRenditionIsHDR="False" xmpMM:DocumentID="1f"/>)
+    @apple ~s(<rdf:Description dc:title="Vitosha"><apdi:AuxiliaryImageType>#{@apple_image}) <>
+             "</apdi:AuxiliaryImageType><apdi:StoredFormat>1278226488</apdi:StoredFormat>" <>
+             "<HDRGainMap:HDRGainMapVersion>65536</HDRGainMap:HDRGainMapVersion></rdf:Description>"
+
+    # Two versions, for one color, and seven fractions.
+    @numbers <<0::32, 0x40, 1::size(56 * 8)>>
+
+    @private ~r/Vitosha|DocumentID|Apple Camera|SERIAL/
+
+    test "keeps its gain map and the numbers for it, whatever goes" do
+      exif = {0xE1, ["Exif\0\0", tiff(:big)]}
+
+      for endian <- [:big, :little],
+          {numbers, in_xmp} <- [
+            {{0xE1, @xmp <> @adobe}, ~w(hdrgm:Version="1.0" hdrgm:GainMapMax="2.3")},
+            {{0xE2, @iso <> @numbers}, [@iso <> @numbers]},
+            {{0xE1, @xmp <> @apple}, [@apple_image, "Version", "65536", "StoredFormat"]}
+          ],
+          parts <- [@all, [:gps], [:exif], [:editor_meta], [:gps, :editor_meta]] do
+        jpeg = hdr_photo([exif], [exif, numbers, {0xFE, "Vitosha"}], endian)
+        stripped = stripped(jpeg, parts)
+
+        assert {picture, gain_map} = indexed(stripped)
+        for number <- in_xmp, do: assert(gain_map =~ number)
+        if :gps in parts or :exif in parts, do: refute(stripped =~ @position_big)
+        if :editor_meta in parts and :exif in parts, do: refute(stripped =~ @private)
+        assert same_picture?(picture, plain_jpeg())
+        assert same_picture?(gain_map, plain_jpeg())
+        assert FileMetadata.strip(stripped, parts) == :unchanged
+      end
+    end
+
+    test "keeps three numbers, for red, green and blue" do
+      xmp =
+        ~s(<rdf:Description hdrgm:Version="1.0"><hdrgm:GainMapMax><rdf:Seq>) <>
+          "<rdf:li>2.1</rdf:li> <rdf:li>2.2</rdf:li>\n<rdf:li> 2.3 </rdf:li></rdf:Seq>" <>
+          "</hdrgm:GainMapMax><hdrgm:Gamma>from Vitosha</hdrgm:Gamma></rdf:Description>"
+
+      stripped = [] |> hdr_photo([{0xE1, @xmp <> xmp}]) |> stripped(@all)
+
+      assert stripped =~
+               "<hdrgm:GainMapMax><rdf:Seq><rdf:li>2.1</rdf:li><rdf:li>2.2</rdf:li>" <>
+                 "<rdf:li>2.3</rdf:li></rdf:Seq></hdrgm:GainMapMax>"
+
+      refute stripped =~ "Gamma"
+      refute stripped =~ @private
+    end
+
+    test "says the size its gain map has now" do
+      gain_map = [{0xE1, @xmp <> @adobe}, {0xFE, "Vitosha"}]
+
+      in_picture =
+        ~s(<rdf:Description dc:title="Vitosha" hdrgm:Version="1.0"><Container:Directory>) <>
+          ~s(<Container:Item Item:Semantic="GainMap" Item:Length="1"/>) <>
+          ~s(<Container:Item Item:Semantic="MotionPhoto" Item:Length="24"/></Container:Directory>)
+
+      jpeg = hdr_photo([{0xE1, @xmp <> in_picture}], gain_map)
+      stripped = stripped(jpeg <> <<24::32, "ftypmp42", "©xyz+42.69+23.32/">>, @all)
+
+      {picture, gain_map} = indexed(stripped)
+      assert stripped == picture <> gain_map
+      assert [_, length] = Regex.run(~r/Item:Length="(\d+)"/, picture)
+      assert String.to_integer(length) == byte_size(gain_map)
+      refute stripped =~ "MotionPhoto"
+      refute stripped =~ @private
+    end
+
+    test "loses its preview with :editor_meta, not its gain map" do
+      gain_map = with_segments([{0xE2, @iso <> @numbers}])
+      preview = with_segments([{0xE1, ["Exif\0\0", tiff(:big)]}])
+
+      for images <- [[preview, gain_map], [gain_map, preview]] do
+        jpeg = indexed_photo([], images)
+        assert {picture, ^gain_map} = jpeg |> stripped([:editor_meta]) |> indexed()
+        assert stripped(jpeg, [:editor_meta]) == picture <> gain_map
+
+        # Both, at their new places.
+        stripped = stripped(jpeg, [:exif])
+        refute stripped =~ "Apple Camera"
+        assert length(places(stripped)) == 3
+        for {at, size} <- places(stripped), do: assert(jpeg?(binary_part(stripped, at, size)))
+      end
+    end
+
+    test "from an iPhone keeps two numbers of the maker's note, and how it is turned" do
+      for {kind, photo} <- [
+            jpeg: hdr_photo([{0xE1, ["Exif\0\0", maker_note(6)]}], [{0xE1, @xmp <> @apple}]),
+            heic:
+              heif(
+                [
+                  {"Exif", "", <<0::32, maker_note(6)::binary>>},
+                  {"mime", "application/rdf+xml\0", String.pad_trailing(@apple, 1_000)}
+                ],
+                ""
+              )
+          ] do
+        stripped = stripped(photo, @all)
+        refute stripped =~ @private
+        assert stripped =~ ~s(Version="65536")
+
+        assert [
+                 _,
+                 <<1::16, "MM", 2::16, 0x21::16, 10::16, 1::32, 44::32, 0x30::16, 10::16, 1::32,
+                   52::32, 0::32, 3::32, 4::32, 5::32, 6::32, _::binary>>
+               ] =
+                 String.split(stripped, "Apple iOS\0")
+
+        if kind == :jpeg do
+          {:ok, image} = VipsImage.new_from_buffer(stripped)
+          assert VipsImage.header_value(image, "orientation") == {:ok, 6}
+        end
+
+        assert FileMetadata.strip(stripped, @all) == :unchanged
+      end
+
+      # Without the gain map, nothing needs them.
+      jpeg = with_segments([{0xE1, ["Exif\0\0", maker_note(1)]}])
+      assert FileMetadata.strip(jpeg, @all) == {:ok, plain_jpeg()}
+    end
+
+    test "keeps nothing but numbers in ISO's block" do
+      place = "Vitosha 42.6977,23.3219"
+
+      for {block, left} <- [
+            {place, nil},
+            {<<0::32>> <> place, nil},
+            {@numbers <> place, @numbers},
+            {<<0::32, 0xC0, 1::size(136 * 8)>> <> place, <<0::32, 0xC0, 1::size(136 * 8)>>},
+            {<<0::32, 0x08, 1::size(32 * 8)>> <> place, <<0::32, 0x08, 1::size(32 * 8)>>}
+          ] do
+        segments = [{0xE2, @iso <> block}, {0xE2, @iso <> @numbers <> place}]
+        stripped = segments |> hdr_photo(segments) |> stripped(@all)
+
+        refute stripped =~ place
+        assert length(String.split(stripped, @iso)) == 3
+        # In the picture and in the gain map.
+        if left, do: assert(length(String.split(stripped, @iso <> left <> <<0xFF>>)) == 3)
+        assert FileMetadata.strip(stripped, @all) == :unchanged
+      end
+    end
+
+    test "keeps the numbers of both kinds, the first of each" do
+      both = String.replace(@adobe, "/>", ">" <> @apple <> "</rdf:Description>")
+      exif = {0xE1, ["Exif\0\0", maker_note(1)]}
+      again = {0xE1, @xmp <> String.replace(both, "2.3", "9.9")}
+      jpeg = hdr_photo([exif], [{0xE1, @xmp <> both}, again])
+      stripped = stripped(jpeg, @all)
+
+      for kept <- [~s(GainMapMax="2.3"), ~s(HDRGainMapVersion="65536"), "Apple iOS\0"],
+          do: assert(stripped =~ kept)
+
+      refute stripped =~ "9.9"
+      assert FileMetadata.strip(stripped, @all) == :unchanged
+    end
+
+    test "isn't one whose further image only mentions a gain map" do
+      gain_map = with_segments([{0xE2, @iso <> @numbers}])
+
+      for mention <- ["about hdrgm: and HDRGainMap:", ~s(hdrgm:Version="1.0"), ~s(hdrgm:Foo="1")] do
+        preview = with_segments([{0xE1, @xmp <> mention}])
+        stripped = stripped(indexed_photo([], [preview, gain_map]), @all)
+        assert {_picture, ^gain_map} = indexed(stripped)
+        assert stripped(plain_jpeg() <> preview, @all) == plain_jpeg()
+      end
+    end
+
+    test "keeps its numbers when their XMP has a position that can't be cut out" do
+      xmp = {0xE1, @xmp <> @adobe <> "<georss:point>42.69 23.32</georss:point>"}
+
+      for jpeg <- [hdr_photo([], [xmp]), hdr_photo([xmp], [xmp])] do
+        stripped = stripped(jpeg, [:gps])
+        refute stripped =~ "42.69"
+        assert {_picture, gain_map} = indexed(stripped)
+        assert gain_map =~ ~s(GainMapMax="2.3")
+        assert FileMetadata.strip(stripped, [:gps]) == :unchanged
+      end
+
+      {"mime", type, data} = {"mime", "application/rdf+xml\0", elem(xmp, 1)}
+      heic = heif([{"mime", type, String.pad_trailing(data, 1_000)}], "")
+      assert stripped(heic, [:gps]) =~ ~s(GainMapMax="2.3")
+      refute stripped(heic, [:gps]) =~ "42.69"
+    end
+
+    test "in a HEIC with short XMP keeps its numbers" do
+      xmp =
+        ~s(<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description ) <>
+          ~s(xmlns:HDRGainMap="http://ns.apple.com/HDRGainMap/1.0/" rdf:about="" ) <>
+          ~s(HDRGainMap:HDRGainMapVersion="65536" HDRGainMap:HDRGainMapHeadroom="3.5"/></rdf:RDF>)
+
+      exif = {"Exif", "", <<0::32, maker_note(6)::binary>>}
+      heic = heif([exif, {"mime", "application/rdf+xml\0", xmp <> "           "}], "")
+
+      for parts <- [@all, [:exif], [:editor_meta]] do
+        stripped = stripped(heic, parts)
+        assert stripped =~ ~s(HDRGainMapHeadroom="3.5")
+        assert stripped =~ "Apple iOS\0"
+        assert FileMetadata.strip(stripped, parts) == :unchanged
+      end
+    end
+
+    test "says the new size of an image that lost its EXIF" do
+      images = [with_segments([{0xE1, ["Exif\0\0", tiff(:big)]}, {0xE1, @xmp <> @adobe}])]
+      size = byte_size(hd(images))
+
+      for length <- [~s(Item:Length="#{size}"), "<Item:Length>#{size}</Item:Length>"] do
+        stripped = [{0xE1, @xmp <> length}] |> indexed_photo(images) |> stripped([:exif])
+        {picture, gain_map} = indexed(stripped)
+        assert byte_size(gain_map) < size
+        assert picture =~ String.replace(length, "#{size}", "#{byte_size(gain_map)}")
+      end
+
+      # The position can't be cut out, so the numbers are written again.
+      primary = {0xE1, @xmp <> @adobe <> "<georss:point>42.69 23.32</georss:point>"}
+      preview = with_segments([{0xFE, "a preview"}])
+      stripped = [primary] |> indexed_photo([preview | images]) |> stripped([:gps])
+      assert stripped =~ ~s(Semantic="GainMap" Item:Mime="image/jpeg" Item:Length="#{size}")
+      refute [primary] |> indexed_photo([preview]) |> stripped([:gps]) =~ "GainMap\""
+    end
+
+    test "with an index in each of its images, as in 3D photos, is cleaned" do
+      exif = {0xE1, ["Exif\0\0", tiff(:big)]}
+      own = {0xE2, "MPF\0an index of its own"}
+
+      for more <- [[], [{0xE2, @iso <> @numbers}]],
+          parts <- [@all, [:gps], [:exif], [:editor_meta]] do
+        jpeg = hdr_photo([exif], [exif, own | more])
+        assert {:ok, stripped} = FileMetadata.strip(jpeg, parts)
+        if :editor_meta not in parts or more != [], do: assert({_, _} = indexed(stripped))
+        if parts != [:editor_meta], do: refute(stripped =~ @position_big)
+        assert FileMetadata.strip(stripped, parts) == :unchanged
+      end
+    end
+
+    test "has no index left of an image that is dropped" do
+      gain_map = with_segments([{0xE2, @iso <> @numbers}])
+      jpeg = indexed_photo([], [gain_map, <<1>> <> gain_map])
+      assert {_picture, ^gain_map} = jpeg |> stripped([:gps]) |> indexed()
+
+      # The index has only the dropped one.
+      dropped = hdr_photo([], [{0xE2, @iso <> @numbers}])
+      {start, _} = split(dropped, byte_size(dropped) - byte_size(gain_map))
+      stripped = stripped(start <> <<1>> <> gain_map, [:gps])
+      assert places(stripped) == [{0, byte_size(stripped)}]
+    end
+
+    test "with a damaged index or note is still cleaned" do
+      :rand.seed(:exsss, {7, 8, 9})
+      exif = {0xE1, ["Exif\0\0", maker_note(6)]}
+      jpeg = hdr_photo([exif], [exif, {0xE1, @xmp <> @apple}, {0xE1, @xmp <> @adobe}])
+      picture = byte_size(jpeg) - byte_size(plain_jpeg()) - 700
+
+      for _ <- 1..2_000, parts <- [@all, [:exif]] do
+        at = 1 + Enum.random([:rand.uniform(450), picture + :rand.uniform(690)])
+        <<before::binary-size(^at), _, rest::binary>> = jpeg
+        damaged = <<before::binary, Enum.random([0, 1, 0x7F, 0xFF]), rest::binary>>
+
+        case FileMetadata.strip(damaged, parts) do
+          {:ok, stripped} -> assert FileMetadata.strip(stripped, parts) == :unchanged
+          other -> assert other in [:unchanged, {:error, :malformed}]
+        end
+      end
+    end
+
+    test "with XMP made to be slow is cleaned in time" do
+      for tag <- ["<hdrgm:Gamma>", "hdrgm:Gamma  = ", "<HDRGainMap:HDRGainMapVersion> "] do
+        xmp = {0xE1, @xmp <> :binary.copy(tag, div(60_000, byte_size(tag)))}
+        jpeg = hdr_photo([], List.duplicate(xmp, 200))
+        {time, _stripped} = :timer.tc(fn -> stripped(jpeg, @all) end)
+        assert time < 2_000_000
+      end
     end
   end
 
@@ -554,7 +887,18 @@ defmodule PhxMediaLibrary.FileMetadataTest do
     end
 
     jpeg = with_segments([{0xED, "Photoshop 3.0\0a city"}, {0xFE, "a comment"}])
-    assert FileMetadata.strip(jpeg, [:gps]) == :unchanged
+    for parts <- [[:gps], [:exif]], do: assert(FileMetadata.strip(jpeg, parts) == :unchanged)
+
+    # EXIF within Photoshop's blocks.
+    exif = {0xED, "Photoshop 3.0\0" <> <<"8BIM", 0x0422::16, 0, 0>> <> tiff(:big)}
+    assert FileMetadata.strip(with_segments([exif]), [:exif]) == {:ok, plain_jpeg()}
+
+    # Cut in two, in the EXIF and in the name of its block.
+    for at <- [40, 3], parts <- [[:gps], [:exif]] do
+      {start, rest} = split(<<"8BIM", 0x0422::16, 0, 0>> <> tiff(:big), at)
+      jpeg = with_segments(for part <- [start, rest], do: {0xED, "Photoshop 3.0\0" <> part})
+      assert FileMetadata.strip(jpeg, parts) == {:ok, plain_jpeg()}
+    end
   end
 
   test "the second EXIF in a JPEG goes, which nobody reads" do
@@ -594,6 +938,11 @@ defmodule PhxMediaLibrary.FileMetadataTest do
     for rest <- [<<0xFF, 0xD9>>, <<0xFF, 0x01, 0xFF, 0xD9>>, <<0, 0xFF, 0xD9>>, <<>>],
         do: assert(stripped(picture <> segment <> rest, @all) == picture <> rest)
 
+    # Bytes to fill up before it, which could become part of what follows.
+    <<0xFF, unmarked::binary>> = segment
+    stripped = stripped(picture <> <<0xFF, 0xFF>> <> segment <> unmarked <> <<0xFF, 0xD9>>, @all)
+    assert FileMetadata.strip(stripped, @all) == :unchanged
+
     # Cut off within it.
     cut = binary_part(segment, 0, 60)
     assert stripped(picture <> cut, @all) == picture
@@ -631,7 +980,7 @@ defmodule PhxMediaLibrary.FileMetadataTest do
     header = <<"JFIF\0", 1, 2, 0, 72::16, 72::16>>
     jpeg = with_segments([{0xE0, [header, 2, 1, "sixby!"]}])
 
-    assert FileMetadata.strip(jpeg, [:metadata]) ==
+    assert FileMetadata.strip(jpeg, [:editor_meta]) ==
              {:ok, with_segments([{0xE0, [header, 0, 0]}])}
   end
 
@@ -853,6 +1202,85 @@ defmodule PhxMediaLibrary.FileMetadataTest do
           do: [<<0xFF, marker, IO.iodata_length(payload) + 2::16>>, payload]
 
     IO.iodata_to_binary([<<0xFF, 0xD8>>, segments, rest])
+  end
+
+  defp hdr_photo(segments, gain_map_segments, endian \\ :big),
+    do: indexed_photo(segments, [with_segments(gain_map_segments)], endian)
+
+  # A photo followed by images, and the index that says where they are, as CIPA
+  # DC-007 describes it: positions count from its own ninth byte.
+  defp indexed_photo(segments, images, endian \\ :big) do
+    count = length(images) + 1
+    start = byte_size(with_segments(segments)) - byte_size(plain_jpeg()) + 2
+    size = byte_size(with_segments(segments)) + 58 + 16 * count
+
+    {entries, _} =
+      Enum.map_reduce(images, size, fn image, at ->
+        {[int(0, endian), int(byte_size(image), endian), int(at - start - 8, endian), <<0::32>>],
+         at + byte_size(image)}
+      end)
+
+    tag = fn tag, type, count, value ->
+      [short(tag, endian), short(type, endian), int(count, endian), value]
+    end
+
+    index = [
+      if(endian == :big, do: "MM", else: "II"),
+      [short(42, endian), int(8, endian), short(3, endian)],
+      tag.(0xB000, 7, 4, "0100"),
+      tag.(0xB001, 4, 1, int(count, endian)),
+      tag.(0xB002, 7, 16 * count, int(50, endian)),
+      [int(0, endian), int(0x030000, endian), int(size, endian), <<0::64>>],
+      entries
+    ]
+
+    photo = with_segments(segments ++ [{0xE2, ["MPF\0", index]}])
+    ^size = byte_size(photo)
+    IO.iodata_to_binary([photo, images])
+  end
+
+  defp int(value, :big), do: <<value::32>>
+  defp int(value, :little), do: <<value::32-little>>
+  defp short(value, :big), do: <<value::16>>
+  defp short(value, :little), do: <<value::16-little>>
+
+  # {position, size} of each image the index has.
+  defp places(jpeg) do
+    {at, 4} = :binary.match(jpeg, "MPF\0")
+    <<_::binary-size(^at + 4), order::binary-size(2), _::binary-size(48), rest::binary>> = jpeg
+    endian = if order == "MM", do: :big, else: :little
+    <<_::binary-size(^at + 34), count::binary-size(4), _::binary>> = jpeg
+    entries = binary_part(rest, 0, 16 * :binary.decode_unsigned(count, endian))
+
+    for <<_::32, size::binary-size(4), position::binary-size(4), _::32 <- entries>> do
+      position = :binary.decode_unsigned(position, endian)
+      {if(position == 0, do: 0, else: at + 4 + position), :binary.decode_unsigned(size, endian)}
+    end
+  end
+
+  # The photo and its one further image, where the index says they are.
+  defp indexed(jpeg) do
+    assert [{0, size}, {at, gain_map_size}] = places(jpeg)
+    images = {binary_part(jpeg, 0, size), binary_part(jpeg, at, gain_map_size)}
+    assert jpeg?(elem(images, 0)) and jpeg?(elem(images, 1))
+    images
+  end
+
+  defp jpeg?(content),
+    do:
+      String.starts_with?(content, <<0xFF, 0xD8>>) and String.ends_with?(content, <<0xFF, 0xD9>>)
+
+  # EXIF of an iPhone: its orientation, and a note with the two numbers for HDR
+  # and a serial number, whose positions count from the start of the note.
+  defp maker_note(orientation) do
+    note =
+      <<"Apple iOS\0", 1::16, "MM", 3::16, 0x21::16, 10::16, 1::32, 56::32, 0x2B::16, 2::16,
+        7::32, 72::32, 0x30::16, 10::16, 1::32, 64::32, 0::32, 3::32, 4::32, 5::32, 6::32,
+        "SERIAL\0">>
+
+    <<"MM", 42::16, 8::32, 2::16, 0x0112::16, 3::16, 1::32, orientation::16, 0::16, 0x8769::16,
+      4::16, 1::32, 38::32, 0::32, 1::16, 0x927C::16, 7::16, byte_size(note)::32, 56::32, 0::32,
+      note::binary>>
   end
 
   defp chunk(type, data),

@@ -6,7 +6,7 @@ defmodule PhxMediaLibrary.FileMetadata.Heif do
   # overwritten and everything stays where it is, but for what is at the end.
 
   alias PhxMediaLibrary.FileMetadata
-  alias PhxMediaLibrary.FileMetadata.Exif
+  alias PhxMediaLibrary.FileMetadata.{Exif, Hdr}
 
   # What a picture can be made of, in the file and in its "meta" box. Others are
   # the video of a motion photo (mpvd), a phone maker's data (sefd), content
@@ -53,8 +53,14 @@ defmodule PhxMediaLibrary.FileMetadata.Heif do
     items = items(content, in_meta)
     apart!(items, extras)
 
+    apple? =
+      Enum.any?(
+        items,
+        &(elem(&1, 0) == :xmp and Hdr.apple?(edited(:xmp, read(content, &1), parts)))
+      )
+
     edits =
-      Enum.flat_map(items, &edits(content, &1, parts)) ++
+      Enum.flat_map(items, &edits(content, &1, parts, apple?)) ++
         Enum.flat_map(
           extras ++ unknown(content, in_meta, @meta, parts) ++ in_movie(content, boxes),
           &free/1
@@ -68,10 +74,12 @@ defmodule PhxMediaLibrary.FileMetadata.Heif do
     {edited, stop} =
       edits
       |> Enum.sort()
-      |> Enum.map_reduce(0, fn {at, new}, stop ->
-        {[binary_part(content, stop, at - stop), new], at + byte_size(new)}
+      |> Enum.map_reduce(0, fn
+        {at, _new}, stop when at < stop -> raise ArgumentError, "metadata that shares bytes"
+        {at, new}, stop -> {[binary_part(content, stop, at - stop), new], at + byte_size(new)}
       end)
 
+    if stop > kept, do: raise(ArgumentError, "metadata that shares bytes with what goes")
     [edited, binary_part(content, stop, kept - stop)]
   end
 
@@ -111,7 +119,7 @@ defmodule PhxMediaLibrary.FileMetadata.Heif do
     Enum.filter(boxes, fn {type, at, size, _start} ->
       cond do
         type in known -> false
-        :metadata in parts or type not in @containers -> true
+        :editor_meta in parts or type not in @containers -> true
         :gps in parts -> FileMetadata.gps_data?(binary_part(content, at, size))
         true -> false
       end
@@ -161,7 +169,7 @@ defmodule PhxMediaLibrary.FileMetadata.Heif do
 
     for {type, at, size, _} when type in @texts <-
           children(content, List.keyfind(properties, "ipco", 0)),
-        :metadata in parts or
+        :editor_meta in parts or
           (:gps in parts and FileMetadata.gps?(binary_part(content, at, size))),
         do: {at, zeros(size)}
   end
@@ -328,13 +336,16 @@ defmodule PhxMediaLibrary.FileMetadata.Heif do
   end
 
   # {position, new bytes} for each extent of an item.
-  defp edits(_content, {nil, _extents}, _parts), do: []
+  defp edits(_content, {nil, _extents}, _parts, _apple?), do: []
 
-  defp edits(content, {kind, extents}, parts) do
-    old = for {at, size} <- extents, into: <<>>, do: binary_part(content, at, size)
+  defp edits(content, {kind, extents} = item, parts, apple?) do
+    edited =
+      if kind == :exif,
+        do: edited_exif(read(content, item), parts, apple?),
+        else: edited(kind, read(content, item), parts)
 
     {edits, <<>>} =
-      Enum.map_reduce(extents, edited(kind, old, parts), fn {at, size}, new ->
+      Enum.map_reduce(extents, edited, fn {at, size}, new ->
         <<part::binary-size(^size), new::binary>> = new
         {{at, part}, new}
       end)
@@ -342,28 +353,43 @@ defmodule PhxMediaLibrary.FileMetadata.Heif do
     edits
   end
 
-  # The EXIF starts after a number that says how far in.
-  defp edited(:exif, <<skip::32, _::binary>> = old, parts) do
-    <<start::binary-size(4 + ^skip), tiff::binary>> = old
+  defp read(content, {_kind, extents}),
+    do: for({at, size} <- extents, into: <<>>, do: binary_part(content, at, size))
 
-    case FileMetadata.exif(tiff, parts) do
-      edited when byte_size(edited) == byte_size(tiff) -> start <> edited
-      edited -> fill(<<0::32, edited || Exif.with_orientation(1)::binary>>, byte_size(old), 0)
+  # The EXIF starts after a number that says how far in. Without room for all
+  # that should stay, how the photo is turned does.
+  defp edited_exif(<<skip::32, start::binary-size(skip), tiff::binary>> = old, parts, apple?) do
+    start = if :exif in parts and start != "Exif\0\0", do: "", else: start
+    exif = FileMetadata.exif(tiff, parts, apple?)
+
+    [exif, Exif.orientation_only(tiff), Exif.with_orientation(1)]
+    |> Enum.filter(&(&1 && 4 + byte_size(start) + byte_size(&1) <= byte_size(old)))
+    |> case do
+      [exif | _] -> fill(<<byte_size(start)::32, start::binary, exif::binary>>, byte_size(old), 0)
+      [] -> zeros(byte_size(old))
     end
   end
 
   defp edited(:xmp, old, parts) do
     cond do
-      :metadata in parts -> fill("", byte_size(old), ?\s)
-      :gps in parts -> FileMetadata.xmp_without_gps(old) || fill("", byte_size(old), ?\s)
+      :editor_meta in parts -> hdr_xmp(old)
+      :gps in parts -> FileMetadata.xmp_without_gps(old) || hdr_xmp(old)
       true -> old
     end
   end
 
   defp edited(:other, old, parts) do
-    if :metadata in parts or (:gps in parts and FileMetadata.gps_data?(old)),
+    if :editor_meta in parts or (:gps in parts and FileMetadata.gps_data?(old)),
       do: fill("", byte_size(old), ?\s),
       else: old
+  end
+
+  # The element around it is optional, and may have been left out.
+  defp hdr_xmp(old) do
+    hdr = Hdr.xmp(old) || ""
+    short = String.replace(hdr, ~r/<\/?x:xmpmeta[^>]*>/, "")
+    fits = Enum.find([hdr, short, ""], &(byte_size(&1) <= byte_size(old)))
+    fill(fits, byte_size(old), ?\s)
   end
 
   defp zeros(size), do: :binary.copy(<<0>>, size)

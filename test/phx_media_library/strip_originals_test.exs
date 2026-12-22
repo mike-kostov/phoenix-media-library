@@ -470,21 +470,27 @@ defmodule PhxMediaLibrary.StripOriginalsTest do
 
   describe "the setting" do
     test "is checked when the collection is declared" do
-      for value <- [:exif, "gps", [:gps, :camera], 1] do
+      for value <- [true, :metadata, "gps", [:gps, :camera], [:all], 1] do
         assert_raise ArgumentError, ~r/collection :photos: strip_metadata: must be/, fn ->
           Collection.new(:photos, strip_metadata: value)
         end
       end
 
-      for value <- [true, false, :all, :metadata, :gps, [:gps, :metadata], nil],
+      for value <- [false, :all, :gps, :exif, :editor_meta, [:gps, :editor_meta], [], nil],
           do: assert(Collection.new(:photos, strip_metadata: value).strip_metadata == value)
     end
 
     test "falls back from the collection to the config to everything" do
       Application.delete_env(:phx_media_library, :strip_metadata)
-      assert Model.strip_metadata(PhxMediaLibrary.TestPost, :images) == [:exif, :metadata]
-      Application.put_env(:phx_media_library, :strip_metadata, [:gps, :metadata])
-      assert Model.strip_metadata(PhxMediaLibrary.TestPost, :images) == [:gps, :metadata]
+
+      assert Model.strip_metadata(PhxMediaLibrary.TestPost, :images) == [
+               :gps,
+               :exif,
+               :editor_meta
+             ]
+
+      Application.put_env(:phx_media_library, :strip_metadata, [:gps, :editor_meta])
+      assert Model.strip_metadata(PhxMediaLibrary.TestPost, :images) == [:gps, :editor_meta]
       assert Model.strip_metadata(PhxMediaLibrary.TestPost, :as_uploaded) == []
       Application.put_env(:phx_media_library, :strip_metadata, :everything)
       assert_raise ArgumentError, ~r/got :everything/, fn -> Config.strip_metadata() end

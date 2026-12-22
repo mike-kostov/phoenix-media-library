@@ -8,6 +8,9 @@ defmodule PhxMediaLibrary.FileMetadata.Exif do
 
   @orientation 0x0112
   @gps 0x8825
+  @exif_table 0x8769
+  @maker_note 0x927C
+  @apple "Apple iOS\0"
   # XMP, IPTC and Photoshop's blocks.
   @editors [0x02BC, 0x83BB, 0x8649]
 
@@ -36,6 +39,58 @@ defmodule PhxMediaLibrary.FileMetadata.Exif do
       turned when turned in 2..8 -> with_orientation(turned)
       _ -> nil
     end
+  end
+
+  @doc """
+  EXIF that says only how the photo is turned, and how bright an iPhone meant
+  its HDR photo to be: two numbers of the maker note, without which Apple's
+  software shows it without HDR. `nil` when there is neither.
+  """
+  @spec orientation_and_headroom(binary()) :: binary() | nil
+  def orientation_and_headroom(tiff) do
+    case headroom(tiff) do
+      nil ->
+        orientation_only(tiff)
+
+      values ->
+        # A table with these two at 14, and their values after it, at 44.
+        table =
+          for {{tag, _}, nth} <- Enum.with_index(values),
+              into: <<>>,
+              do: <<tag::16, 10::16, 1::32, 44 + 8 * nth::32>>
+
+        numbers = for {_tag, value} <- values, into: <<>>, do: value
+        note = <<@apple, 1::16, "MM", 2::16, table::binary, 0::32, numbers::binary>>
+
+        <<"MM", 42::16, 8::32, 2::16, @orientation::16, 3::16, 1::32, orientation(tiff) || 1::16,
+          0::16, @exif_table::16, 4::16, 1::32, 38::32, 0::32, 1::16, @maker_note::16, 7::16,
+          byte_size(note)::32, 56::32, 0::32, note::binary>>
+    end
+  end
+
+  # The two numbers Apple's documentation computes the headroom from.
+  @headroom [0x21, 0x30]
+
+  defp headroom(tiff) do
+    {endian, at} = header(tiff)
+
+    with {_, _, _, _, pointer} <- List.keyfind(entries(tiff, endian, at), @exif_table, 1),
+         {_, _, _, _, _} = entry <-
+           List.keyfind(entries(tiff, endian, int(pointer, endian)), @maker_note, 1),
+         <<@apple, _version::16, "MM", _::binary>> = note <- value(tiff, entry, endian),
+         entries = entries(note, :big, 14),
+         [_, _] = values <-
+           for(
+             tag <- @headroom,
+             {_, _, 10, 1, <<at::32>>} <- [List.keyfind(entries, tag, 1)],
+             do: {tag, binary_part(note, at, 8)}
+           ) do
+      values
+    else
+      _ -> nil
+    end
+  rescue
+    _ in [ArgumentError, FunctionClauseError] -> nil
   end
 
   @doc "EXIF that says only this orientation, 26 bytes."
@@ -67,7 +122,7 @@ defmodule PhxMediaLibrary.FileMetadata.Exif do
   @doc """
   EXIF of the same length without the GPS table and the values it points to
   (`:gps`), and without the XMP, IPTC and Photoshop blocks some editors put
-  into it (`:metadata`). When its structure can't be followed, only the
+  into it (`:editor_meta`). When its structure can't be followed, only the
   orientation is left, if any.
   """
   @spec without(binary(), [FileMetadata.part()]) :: binary() | nil
@@ -112,7 +167,7 @@ defmodule PhxMediaLibrary.FileMetadata.Exif do
   defp remove?({_, @gps, _, _, _}, _tiff, _endian, parts), do: :gps in parts
 
   defp remove?({_, tag, _, _, _} = entry, tiff, endian, parts) when tag in @editors,
-    do: :metadata in parts or (:gps in parts and position?(value(tiff, entry, endian)))
+    do: :editor_meta in parts or (:gps in parts and position?(value(tiff, entry, endian)))
 
   defp remove?(_entry, _tiff, _endian, _parts), do: false
 
