@@ -305,6 +305,12 @@ from the client, and checked against the collection like any upload. An
 object that fails is deleted and the call returns `{:error, reason}`; a
 missing one returns `{:error, :not_found}`.
 
+An image is also downloaded once, to check its dimensions and extract its
+metadata, so give image collections a `max_size`. The background job then
+makes everything the collection asks for, WebP and variants included. Other
+files are not downloaded: a video sent this way has no poster or duration.
+The original stays in storage even with `webp: [keep_original: false]`.
+
 Before 0.9 the upload was a presigned `PUT` returned by
 `presigned_upload_url/3`, removed in 0.10. On AWS disks a client that
 still sends a `PUT` gets an error from S3: switch it to the uploader above,
