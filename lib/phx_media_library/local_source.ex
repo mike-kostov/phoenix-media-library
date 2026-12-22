@@ -142,10 +142,8 @@ defmodule PhxMediaLibrary.LocalSource do
           "phx_media_source_#{:erlang.unique_integer([:positive])}#{Path.extname(relative)}"
         )
 
-      File.write!(temp_path, content)
-
       try do
-        fun.(temp_path)
+        with :ok <- File.write(temp_path, content), do: fun.(temp_path)
       after
         File.rm(temp_path)
       end

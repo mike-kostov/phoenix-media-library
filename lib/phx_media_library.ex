@@ -154,6 +154,10 @@ defmodule PhxMediaLibrary do
 
   @doc """
   Attach custom properties (metadata) to the media.
+
+  The keys that name the library's own files (`webp`, `webp_width`,
+  `webp_height`, `avif`) are refused by `to_collection/3` with
+  `{:error, {:reserved_properties, keys}}`.
   """
   @spec with_custom_properties(MediaAdder.t(), map()) :: MediaAdder.t()
   defdelegate with_custom_properties(adder, properties), to: MediaAdder
@@ -615,7 +619,7 @@ defmodule PhxMediaLibrary do
       [:phx_media_library, :batch],
       %{operation: :purge_trashed, count: length(trashed_items)},
       fn ->
-        Enum.each(trashed_items, &Media.delete_files/1)
+        Media.delete_files(trashed_items)
 
         {count, _} =
           query
@@ -676,7 +680,7 @@ defmodule PhxMediaLibrary do
   Delete all media in a collection for a model.
 
   Deletes files from storage for each item, then removes all matching
-  database records in a single query. This is significantly more efficient
+  database records together. This is significantly more efficient
   than deleting one-by-one for large collections.
 
   ## Examples
@@ -687,7 +691,10 @@ defmodule PhxMediaLibrary do
   @spec clear_collection(Ecto.Schema.t(), atom()) ::
           {:ok, non_neg_integer()} | {:error, term()}
   def clear_collection(model, collection_name) do
-    media_items = get_media(model, collection_name)
+    # Read from the database, never from a preload, which may be stale or
+    # filtered.
+    rows = media_query(model, collection_name)
+    media_items = Config.repo().all(rows)
 
     if Media.soft_deletes_enabled?() do
       # Soft-delete: set deleted_at on all items
@@ -697,11 +704,8 @@ defmodule PhxMediaLibrary do
         [:phx_media_library, :batch],
         %{operation: :clear_collection, count: length(media_items), soft: true},
         fn ->
-          {count, _} =
-            model
-            |> media_query(collection_name)
-            |> exclude(:order_by)
-            |> Config.repo().update_all(set: [deleted_at: now])
+          count =
+            on_rows_of(rows, media_items, &Config.repo().update_all(&1, set: [deleted_at: now]))
 
           {{:ok, count}, %{operation: :clear_collection, count: count, soft: true}}
         end
@@ -711,15 +715,10 @@ defmodule PhxMediaLibrary do
         [:phx_media_library, :batch],
         %{operation: :clear_collection, count: length(media_items)},
         fn ->
-          # Delete files from storage for each item
-          Enum.each(media_items, &Media.delete_files/1)
+          Media.delete_files(media_items)
 
-          # Delete all matching records in a single query
-          {count, _} =
-            model
-            |> media_query(collection_name)
-            |> exclude(:order_by)
-            |> Config.repo().delete_all()
+          # Then the records
+          count = on_rows_of(rows, media_items, &Config.repo().delete_all(&1))
 
           {{:ok, count}, %{operation: :clear_collection, count: count}}
         end
@@ -727,11 +726,27 @@ defmodule PhxMediaLibrary do
     end
   end
 
+  # Runs `fun` on the rows of `media_items` only, so a row added since they
+  # were read keeps its files. Matched by uuid: a row moved since keeps its id
+  # and gets a new uuid with its new files. In chunks, as SQLite takes at most
+  # 32,766 parameters.
+  defp on_rows_of(rows, media_items, fun) do
+    rows = exclude(rows, :order_by)
+
+    media_items
+    |> Enum.chunk_every(1_000)
+    |> Enum.reduce(0, fn chunk, total ->
+      uuids = Enum.map(chunk, & &1.uuid)
+      {count, _} = rows |> where([m], m.uuid in ^uuids) |> fun.()
+      total + count
+    end)
+  end
+
   @doc """
   Delete all media for a model.
 
   Deletes files from storage for each item, then removes all matching
-  database records in a single query.
+  database records together.
 
   ## Examples
 
@@ -740,7 +755,9 @@ defmodule PhxMediaLibrary do
   """
   @spec clear_media(Ecto.Schema.t()) :: {:ok, non_neg_integer()} | {:error, term()}
   def clear_media(model) do
-    media_items = get_media(model)
+    # From the database, as in clear_collection/2.
+    rows = media_query(model)
+    media_items = Config.repo().all(rows)
 
     if Media.soft_deletes_enabled?() do
       now = DateTime.utc_now() |> DateTime.truncate(:second)
@@ -749,11 +766,8 @@ defmodule PhxMediaLibrary do
         [:phx_media_library, :batch],
         %{operation: :clear_media, count: length(media_items), soft: true},
         fn ->
-          {count, _} =
-            model
-            |> media_query()
-            |> exclude(:order_by)
-            |> Config.repo().update_all(set: [deleted_at: now])
+          count =
+            on_rows_of(rows, media_items, &Config.repo().update_all(&1, set: [deleted_at: now]))
 
           {{:ok, count}, %{operation: :clear_media, count: count, soft: true}}
         end
@@ -763,15 +777,10 @@ defmodule PhxMediaLibrary do
         [:phx_media_library, :batch],
         %{operation: :clear_media, count: length(media_items)},
         fn ->
-          # Delete files from storage for each item
-          Enum.each(media_items, &Media.delete_files/1)
+          Media.delete_files(media_items)
 
-          # Delete all matching records in a single query
-          {count, _} =
-            model
-            |> media_query()
-            |> exclude(:order_by)
-            |> Config.repo().delete_all()
+          # Then the records
+          count = on_rows_of(rows, media_items, &Config.repo().delete_all(&1))
 
           {{:ok, count}, %{operation: :clear_media, count: count}}
         end
@@ -783,12 +792,12 @@ defmodule PhxMediaLibrary do
   Reorder media items in a collection by a list of IDs.
 
   Sets the `order_column` for each media record according to its position
-  in the given ID list. Uses a single database transaction with individual
-  updates for correctness.
+  in the given ID list, in one transaction.
 
   IDs not present in the collection are silently ignored. Media items in
   the collection whose IDs are not in the list keep their current order
-  but are shifted after the explicitly ordered items.
+  but are shifted after the explicitly ordered items. Returns how many of the
+  given IDs were found.
 
   ## Examples
 
@@ -1057,6 +1066,12 @@ defmodule PhxMediaLibrary do
   is deleted and the call returns `{:error, reason}`; a missing object
   returns `{:error, :not_found}`.
 
+  An image is also read once in full, to check its dimensions against the
+  collection's limits and extract its metadata; set `max_size` to bound that
+  read. If the storage fails, the object is kept and the call can be
+  repeated. Its WebP, AVIF, variants, conversions and placeholder are made by
+  the background job.
+
   ## Required options
 
   - `:filename`: the name the user uploaded (kept for display)
@@ -1064,7 +1079,8 @@ defmodule PhxMediaLibrary do
   ## Optional options
 
   - `:disk`: storage disk (must match the one used for `presigned_upload/3`)
-  - `:custom_properties`: user-defined metadata map
+  - `:custom_properties`: user-defined metadata map, with the same refused
+    keys as `with_custom_properties/2`
   - `:checksum`: pre-computed checksum (e.g. from client-side hashing)
   - `:checksum_algorithm`: algorithm used (default: `"sha256"`)
   - `:content_type`, `:size`: accepted for compatibility and ignored; both
@@ -1090,20 +1106,15 @@ defmodule PhxMediaLibrary do
       %{collection: collection_name, source_type: :external, model: model},
       fn ->
         result =
-          with {:ok, file_info, header} <- stored_file(storage, storage_path, filename),
-               :ok <-
-                 validate_or_delete(
-                   model,
-                   collection_name,
-                   file_info,
-                   header,
-                   storage,
-                   storage_path
-                 ),
+          with :ok <- Media.check_new_properties(Keyword.get(opts, :custom_properties, %{})),
+               {:ok, file_info, header} <- stored_file(storage, storage_path, filename),
+               {:ok, metadata} <-
+                 check_or_delete(model, collection_name, file_info, header, disk, storage_path),
+               file_info = Map.put(file_info, :metadata, metadata),
                attrs = external_attrs(model, collection_name, storage_path, disk, file_info, opts),
                {:ok, media} <- insert_media(attrs) do
             Model.enforce_collection_limits(model, collection_name, media)
-            maybe_process_conversions(model, media, collection_name)
+            MediaAdder.enqueue_background(model, media)
             {:ok, media}
           end
 
@@ -1135,11 +1146,19 @@ defmodule PhxMediaLibrary do
     end
   end
 
-  defp validate_or_delete(model, collection_name, file_info, header, storage, storage_path) do
-    with {:error, _} = error <-
-           MediaAdder.validate_file(model, collection_name, file_info, header) do
-      StorageWrapper.delete(storage, storage_path)
-      error
+  # Checks the object as an upload is checked, and returns its metadata. A
+  # refused object is deleted; one the storage failed to read is kept, so the
+  # call can be repeated.
+  defp check_or_delete(model, collection_name, file_info, header, disk, storage_path) do
+    checked =
+      case MediaAdder.validate_file(model, collection_name, file_info, header) do
+        :ok -> MediaAdder.inspect_stored(model, collection_name, file_info, disk, storage_path)
+        {:error, reason} -> {:refused, reason}
+      end
+
+    with {:refused, reason} <- checked do
+      disk |> Config.storage_adapter() |> StorageWrapper.delete(storage_path)
+      {:error, reason}
     end
   end
 
@@ -1156,7 +1175,11 @@ defmodule PhxMediaLibrary do
       disk: to_string(disk),
       size: file_info.size,
       custom_properties: Keyword.get(opts, :custom_properties, %{}),
-      metadata: %{"original_file_name" => file_info.filename},
+      metadata: Map.put(file_info.metadata, "original_file_name", file_info.filename),
+      processing_finished_at:
+        if(!MediaAdder.job_for_stored?(model, file_info.mime_type, collection_name),
+          do: DateTime.truncate(DateTime.utc_now(), :second)
+        ),
       mediable_type: Model.mediable_type(model),
       mediable_id: model.id,
       order_column: Model.next_order(model, collection_name),
@@ -1182,23 +1205,61 @@ defmodule PhxMediaLibrary do
     mediable_type = Model.mediable_type(model)
     collection_str = to_string(collection_name)
 
-    Config.repo().transaction(fn ->
-      ordered_ids
-      |> Enum.with_index(1)
-      |> Enum.reduce(0, fn {id, position}, acc ->
-        {count, _} =
-          from(m in Media,
-            where: m.id == ^id,
-            where: m.mediable_type == ^mediable_type,
-            where: m.mediable_id == ^model.id,
-            where: m.collection_name == ^collection_str
-          )
-          |> Config.repo().update_all(set: [order_column: position])
+    collection =
+      from(m in Media,
+        where: m.mediable_type == ^mediable_type,
+        where: m.mediable_id == ^model.id,
+        where: m.collection_name == ^collection_str
+      )
 
-        acc + count
-      end)
+    Config.repo().transaction(fn ->
+      current =
+        from(m in lock_rows(collection),
+          order_by: [asc: m.order_column, asc: m.inserted_at],
+          select: {m.id, m.order_column}
+        )
+        |> Config.repo().all()
+
+      positions = Map.new(current)
+
+      listed =
+        for id <- Enum.uniq(cast_ids(ordered_ids)), is_map_key(positions, id), do: id
+
+      unlisted = Enum.map(current, &elem(&1, 0)) -- listed
+
+      for {id, position} <- Enum.with_index(listed ++ unlisted, 1), positions[id] != position do
+        from(m in Media, where: m.id == ^id)
+        |> Config.repo().update_all(set: [order_column: position])
+      end
+
+      length(listed)
     end)
   end
+
+  # Makes reorders of the same media run one after the other, and returns the
+  # locked rows as a query. Every reorder locks in the same order and leaves
+  # alone media added after its lock, or two could wait for each other. SQLite
+  # has no lock clause; an update that changes nothing takes its only write
+  # lock. (Reading first and writing later there fails if another write comes
+  # between.)
+  defp lock_rows(media_query) do
+    if Config.repo().__adapter__() == Ecto.Adapters.SQLite3 do
+      from(m in media_query, update: [set: [order_column: m.order_column]])
+      |> Config.repo().update_all([])
+
+      media_query
+    else
+      locked =
+        from(m in media_query, order_by: m.id, lock: "FOR UPDATE", select: m.id)
+        |> Config.repo().all()
+
+      from(m in media_query, where: m.id in ^locked)
+    end
+  end
+
+  # IDs come from the client here, so an invalid one is ignored like any
+  # other that isn't in the collection.
+  defp cast_ids(ids), do: for(id <- ids, {:ok, id} <- [Ecto.UUID.cast(id)], do: id)
 
   defp check_declared_size(size, max) when is_integer(size) and is_integer(max) and size > max,
     do: {:error, {:file_too_large, size, max}}
@@ -1228,13 +1289,5 @@ defmodule PhxMediaLibrary do
     %Media{}
     |> Media.changeset(attrs)
     |> Config.repo().insert()
-  end
-
-  defp maybe_process_conversions(model, media, collection_name) do
-    conversions = Model.conversions(model, collection_name)
-
-    if conversions != [] do
-      Config.async_processor().process_async(media, conversions)
-    end
   end
 end

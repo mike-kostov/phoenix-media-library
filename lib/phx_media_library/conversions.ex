@@ -76,7 +76,9 @@ defmodule PhxMediaLibrary.Conversions do
   # placeholders alone never fail the job.
   defp run(media, conversions) do
     if DocumentRenderer.image_source?(media.mime_type) do
-      case LocalSource.with_source(media, &run(media, conversions, &1)) do
+      make = fn source -> in_temp_dir(&run(media, conversions, source, &1)) end
+
+      case LocalSource.with_source(media, make) do
         {changes, result} when is_list(changes) -> {changes, result}
         {:error, reason} -> unreadable(media, conversions, reason)
       end
@@ -85,24 +87,32 @@ defmodule PhxMediaLibrary.Conversions do
     end
   end
 
-  # Without conversions there is nothing to retry for: log it and finish.
+  # With only a placeholder to make there is nothing to retry for: log it and
+  # finish.
   defp unreadable(media, [], reason) do
-    Logger.warning(
-      "[PhxMediaLibrary] placeholder failed for media #{inspect(media.id)}: #{inspect(reason)}"
-    )
+    if copies_missing?(media) do
+      {[], {:error, reason}}
+    else
+      Logger.warning(
+        "[PhxMediaLibrary] placeholder failed for media #{inspect(media.id)}: #{inspect(reason)}"
+      )
 
-    {[], :ok}
+      {[], :ok}
+    end
   end
 
   defp unreadable(_media, _conversions, reason), do: {[], {:error, reason}}
 
-  defp run(media, conversions, source) do
+  # `dir` keeps what the job makes until it ends: the variants and
+  # placeholders of a conversion are made from its file there, not from a
+  # copy fetched back from storage (spec 04).
+  defp run(media, conversions, source, dir) do
     media = derive_original(media, source)
 
     {derived, result} =
       if conversions == [],
-        do: {derive(media, &generate_placeholders(&1, [], write: false)), :ok},
-        else: convert(media, conversions, source)
+        do: {derive(media, &generate_placeholders(&1, [], source, dir)), :ok},
+        else: convert(media, conversions, source, dir)
 
     changes =
       derived
@@ -129,6 +139,17 @@ defmodule PhxMediaLibrary.Conversions do
     )
   end
 
+  # Whether derive_original/2 has yet to make any of them: an import or direct
+  # upload, whose WebP, AVIF and variants only this job makes.
+  defp copies_missing?(media) do
+    props = media.custom_properties || %{}
+
+    Pipeline.copies_original?(media, media.mime_type, media.collection_name) and
+      not is_binary(props["webp"]) and not is_binary(props["avif"]) and
+      ResponsiveImages.formats(media, nil) == [] and
+      not is_binary((media.responsive_images || %{})["blurhash"])
+  end
+
   defp derive_unless(media, true, _step), do: media
   defp derive_unless(media, false, step), do: derive(media, step)
 
@@ -147,14 +168,14 @@ defmodule PhxMediaLibrary.Conversions do
   defp now, do: DateTime.utc_now() |> DateTime.truncate(:second)
 
   # Returns the media with what it made, and how the conversions went.
-  defp convert(%Media{} = media, conversions, original_path) do
+  defp convert(%Media{} = media, conversions, original_path, dir) do
     processor = Config.image_processor()
-    storage = Config.storage_adapter(media.disk)
+    tools = {processor, Config.storage_adapter(media.disk), dir}
     plans = Enum.map(conversions, &plan(media, &1, processor))
 
     case processor.open(original_path) do
       {:ok, image} ->
-        results = Enum.map(plans, &process_conversion(media, image, &1, processor, storage))
+        results = Enum.map(plans, &process_conversion(media, image, &1, tools))
 
         generated =
           for {{conversion, _formats, recorded}, {:ok, _name}} <- Enum.zip(plans, results),
@@ -165,8 +186,8 @@ defmodule PhxMediaLibrary.Conversions do
         # (`write: false`), so the job writes the row once (spec 02, C4).
         derived =
           %{media | generated_conversions: Map.merge(media.generated_conversions, generated)}
-          |> derive(&maybe_generate_responsive_for_conversions(&1, results, write: false))
-          |> derive(&generate_placeholders(&1, results, write: false))
+          |> derive(&maybe_generate_responsive_for_conversions(&1, results, dir))
+          |> derive(&generate_placeholders(&1, results, original_path, dir))
 
         {derived, conversion_failures(media, results)}
 
@@ -195,16 +216,18 @@ defmodule PhxMediaLibrary.Conversions do
   """
   @spec process_single(Media.t(), Conversion.t()) :: :ok | {:error, term()}
   def process_single(%Media{} = media, %Conversion{} = conversion) do
-    LocalSource.with_source(media, &process_single(media, conversion, &1))
+    LocalSource.with_source(media, fn source ->
+      in_temp_dir(&process_single(media, conversion, source, &1))
+    end)
   end
 
-  defp process_single(%Media{} = media, %Conversion{} = conversion, original_path) do
+  defp process_single(%Media{} = media, %Conversion{} = conversion, original_path, dir) do
     processor = Config.image_processor()
-    storage = Config.storage_adapter(media.disk)
+    tools = {processor, Config.storage_adapter(media.disk), dir}
     {conversion, _formats, recorded} = plan = plan(media, conversion, processor)
 
     with {:ok, image} <- processor.open(original_path),
-         {:ok, _} <- process_conversion(media, image, plan, processor, storage) do
+         {:ok, _} <- process_conversion(media, image, plan, tools) do
       updated = Map.put(media.generated_conversions, to_string(conversion.name), recorded)
       record(media, generated_conversions: updated)
     end
@@ -243,7 +266,8 @@ defmodule PhxMediaLibrary.Conversions do
   defp writable?({format, _opts}, processor),
     do: PhxMediaLibrary.ImageProcessor.supports_format?(processor, format)
 
-  defp process_conversion(media, image, {conversion, formats, recorded}, processor, storage) do
+  defp process_conversion(media, image, {conversion, formats, recorded}, tools) do
+    {processor, storage, _dir} = tools
     telemetry_metadata = %{media: media, conversion: conversion.name}
 
     Telemetry.span([:phx_media_library, :conversion], telemetry_metadata, fn ->
@@ -257,8 +281,7 @@ defmodule PhxMediaLibrary.Conversions do
 
       result =
         with {:ok, converted} <- processor.apply_conversion(image, conversion),
-             :ok <-
-               store_formats(converted, Enum.zip(formats, paths), conversion, processor, storage) do
+             :ok <- store_formats(converted, Enum.zip(formats, paths), conversion, tools) do
           # Rebuilt in other formats: the old files are no longer owned.
           Enum.each(previous_paths -- paths, &StorageWrapper.delete(storage, &1))
           {:ok, conversion.name}
@@ -278,15 +301,15 @@ defmodule PhxMediaLibrary.Conversions do
 
   # The resized image, saved in each format to its path. A format's own
   # quality wins over the conversion's.
-  defp store_formats(image, formats_and_paths, conversion, processor, storage) do
+  defp store_formats(image, formats_and_paths, conversion, tools) do
     Enum.reduce_while(formats_and_paths, :ok, fn {{format, opts}, path}, :ok ->
       case store_format(
              image,
              format,
              opts[:quality] || conversion.quality,
+             conversion,
              path,
-             processor,
-             storage
+             tools
            ) do
         :ok -> {:cont, :ok}
         error -> {:halt, error}
@@ -294,18 +317,13 @@ defmodule PhxMediaLibrary.Conversions do
     end)
   end
 
-  defp store_format(image, format, quality, path, processor, storage) do
-    temp_path = temp_file_path(path)
+  defp store_format(image, format, quality, conversion, path, {processor, storage, dir}) do
+    local = local_path(dir, conversion.name, path)
     opts = Enum.reject([format: format, quality: quality], fn {_, v} -> is_nil(v) end)
 
-    try do
-      with {:ok, _} <- processor.save(image, temp_path, opts),
-           {:ok, content} <- File.read(temp_path) do
-        StorageWrapper.put(storage, path, content)
-      end
-    after
-      File.rm(temp_path)
-    end
+    with {:ok, _} <- processor.save(image, local, opts),
+         {:ok, content} <- File.read(local),
+         do: StorageWrapper.put(storage, path, content)
   end
 
   # Where the conversion was stored before, if it was generated already.
@@ -357,16 +375,33 @@ defmodule PhxMediaLibrary.Conversions do
 
   # Responsive variants of the new conversions (see
   # Model.conversion_responsive?/2 for when), with the collection's widths.
-  defp maybe_generate_responsive_for_conversions(media, results, opts) do
+  defp maybe_generate_responsive_for_conversions(media, results, dir) do
     case successful_conversion_names(results) do
-      [] -> :skipped
-      names -> Pipeline.responsive(media, [of: names] ++ opts)
+      [] ->
+        :skipped
+
+      names ->
+        Pipeline.responsive(media,
+          of: names,
+          images: local_images(media, names, dir),
+          write: false
+        )
     end
   end
 
   # Placeholders for the original and the new conversions (crops).
-  defp generate_placeholders(media, results, opts) do
-    Pipeline.placeholder(media, [of: [nil | successful_conversion_names(results)]] ++ opts)
+  defp generate_placeholders(media, results, source, dir) do
+    names = successful_conversion_names(results)
+    images = media |> local_images(names, dir) |> Map.put(nil, source)
+    Pipeline.placeholder(media, of: [nil | names], images: images, write: false)
+  end
+
+  # The local files of conversions just made, by name: the format their
+  # plain path names, as LocalSource.with_path/3 would fetch.
+  defp local_images(media, names, dir) do
+    Map.new(names, fn name ->
+      {to_string(name), local_path(dir, name, PathGenerator.relative_path(media, name))}
+    end)
   end
 
   # A failed or skipped step leaves the media as it was.
@@ -383,9 +418,25 @@ defmodule PhxMediaLibrary.Conversions do
     |> Enum.map(fn {:ok, name} -> name end)
   end
 
-  defp temp_file_path(path) do
-    dir = System.tmp_dir!()
-    filename = Path.basename(path)
-    Path.join(dir, "phx_media_conversion_#{:erlang.unique_integer([:positive])}_#{filename}")
+  # Named by the conversion, as a path generator may give two conversions the
+  # same file name in different folders. Encoded, as a name may have a slash.
+  defp local_path(dir, name, stored_path) do
+    name = name |> to_string() |> URI.encode_www_form()
+    Path.join(dir, name <> Path.extname(stored_path))
+  end
+
+  # Random, as integers repeat between the nodes and restarts that share a
+  # temporary folder.
+  defp in_temp_dir(fun) do
+    random = Base.url_encode64(:crypto.strong_rand_bytes(12), padding: false)
+    dir = Path.join(System.tmp_dir!(), "phx_media_job_#{random}")
+
+    with :ok <- File.mkdir(dir) do
+      try do
+        fun.(dir)
+      after
+        File.rm_rf(dir)
+      end
+    end
   end
 end
