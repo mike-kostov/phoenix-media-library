@@ -34,6 +34,7 @@ defmodule PhxMediaLibrary.Pipeline do
     Config,
     Conversions,
     DocumentRenderer,
+    FileMetadata,
     FileName,
     LocalSource,
     Media,
@@ -75,7 +76,7 @@ defmodule PhxMediaLibrary.Pipeline do
       {:ok, metadata} when map_size(metadata) > 0 ->
         changes = changes.(media, metadata)
         old = without_position(media.metadata)
-        update(media, Keyword.update!(changes, :metadata, &Map.merge(old, &1)))
+        update(media, Keyword.update!(changes, :metadata, &with_exif(Map.merge(old, &1), old)))
 
       {:ok, _empty} ->
         {:error, :metadata_unavailable}
@@ -103,11 +104,183 @@ defmodule PhxMediaLibrary.Pipeline do
 
   defp from_webp(_media, metadata), do: [metadata: metadata]
 
+  @doc false
+  # `metadata` with the EXIF `old` has and its file no longer does: the
+  # original is stored without most of it (strip_original/2). None when
+  # metadata isn't extracted at all.
+  @spec with_exif(map(), map() | nil) :: map()
+  def with_exif(metadata, _old) when metadata == %{}, do: metadata
+
+  def with_exif(metadata, old) do
+    case without_position(old) do
+      %{"exif" => %{} = exif} ->
+        Map.update(metadata, "exif", exif, &if(is_map(&1), do: Map.merge(exif, &1), else: &1))
+
+      _ ->
+        metadata
+    end
+  end
+
   # Extracted before 0.11, when EXIF kept the GPS position.
   defp without_position(%{"exif" => %{"gps" => _}} = metadata),
     do: Map.update!(metadata, "exif", &Map.delete(&1, "gps"))
 
   defp without_position(metadata), do: metadata || %{}
+
+  @doc """
+  Remove from the stored original what the collection's `strip_metadata:` says
+  (see `PhxMediaLibrary.Config.strip_metadata/1`), as uploads do before they
+  store it. The picture's own bytes are copied, not encoded again. There is no
+  way back: the file is replaced.
+
+  For JPEG, PNG, WebP, AVIF and HEIC; other files are skipped. When
+  `keep_original: false` deleted the original, the served WebP is cleaned.
+  A file whose checksum doesn't match the record's is left as it is, since the
+  new checksum would hide that. A GPS position in the record's EXIF, from
+  before 0.11, is removed too.
+
+  ## Examples
+
+      {:ok, media} = PhxMediaLibrary.Pipeline.strip_original(media)
+      {:skip, :clean} = PhxMediaLibrary.Pipeline.strip_original(media)
+
+  """
+  @spec strip_original(Media.t(), keyword()) :: result()
+  def strip_original(%Media{} = media, opts \\ []) do
+    parts = Model.strip_metadata(target(media, opts), media.collection_name)
+
+    cond do
+      parts == [] -> {:skip, :disabled}
+      not String.starts_with?(media.mime_type || "", "image/") -> {:skip, :not_image}
+      original_exists?(media) -> strip_file(media, PathGenerator.relative_path(media, nil), parts)
+      serves?(media, "webp") -> strip_file(media, media.custom_properties["webp"], parts)
+      true -> {:error, :not_found}
+    end
+  end
+
+  defp strip_file(media, path, parts) do
+    storage = Config.storage_adapter(media.disk)
+    original? = path == PathGenerator.relative_path(media, nil)
+
+    type = if original?, do: media.mime_type, else: "image/webp"
+    metadata = without_position(media.metadata)
+
+    with {:ok, content} <- StorageWrapper.get(storage, path),
+         :ok <- if(original?, do: intact(media, content), else: :ok),
+         {:ok, stripped} <- strip_content(content, type, parts) do
+      changes = [metadata: metadata] ++ if(original?, do: describe(stripped), else: [])
+      save_with_file(storage, path, stripped, type, fn -> update(media, changes) end)
+    else
+      :unchanged when metadata != media.metadata -> update(media, metadata: metadata)
+      :unchanged -> {:skip, :clean}
+      {:error, :unsupported} -> {:skip, :not_supported}
+      {:error, _} = error -> error
+    end
+  end
+
+  # A JPEG that doesn't start like one is damaged.
+  defp strip_content(content, mime_type, parts) do
+    with {:error, :unsupported} <- FileMetadata.strip(content, parts),
+         do: {:error, if(FileMetadata.format?(mime_type), do: :malformed, else: :unsupported)}
+  end
+
+  @doc false
+  # Saves a record and replaces its file. When one fails, neither is changed,
+  # so the call can be repeated; only a storage that stores the file and then
+  # fails twice can leave them apart, which is logged. Storage may take longer
+  # than the 15 seconds a transaction is given.
+  @spec save_with_file(
+          struct(),
+          String.t(),
+          binary(),
+          String.t(),
+          (-> {:ok, Media.t()} | {:error, term()})
+        ) :: {:ok, Media.t()} | {:error, term()}
+  def save_with_file(storage, path, content, mime_type, save) do
+    repo = Config.repo()
+
+    repo.transaction(
+      fn ->
+        with {:ok, media} <- save.(),
+             :ok <- replace(storage, path, content, mime_type) do
+          media
+        else
+          {:error, reason} -> repo.rollback(reason)
+        end
+      end,
+      timeout: :infinity
+    )
+  end
+
+  # Storage can fail to answer after it has stored the file.
+  defp replace(storage, path, content, mime_type) do
+    with {:error, _} = error <-
+           StorageWrapper.put(storage, path, content, content_type: mime_type) do
+      case StorageWrapper.get(storage, path) do
+        {:ok, ^content} ->
+          :ok
+
+        {:ok, _old} ->
+          error
+
+        {:error, _} ->
+          Logger.warning(
+            "[PhxMediaLibrary] can't tell whether #{path} was replaced: the storage failed " <>
+              "to store it and to read it. If it was, its size is #{byte_size(content)} and its " <>
+              "SHA-256 #{Media.compute_checksum(content)}"
+          )
+
+          error
+      end
+    end
+  end
+
+  defp intact(%Media{checksum: sum, checksum_algorithm: algorithm}, content)
+       when is_binary(sum) and is_binary(algorithm) do
+    if Media.compute_checksum(content, algorithm) == sum,
+      do: :ok,
+      else: {:error, :checksum_mismatch}
+  end
+
+  defp intact(_media, _content), do: :ok
+
+  @doc false
+  # What the record says of an original with this content.
+  @spec describe(binary()) :: keyword()
+  def describe(content) do
+    [
+      size: byte_size(content),
+      checksum: Media.compute_checksum(content),
+      checksum_algorithm: "sha256"
+    ]
+  end
+
+  @doc false
+  # The content to store for an image file about to be stored, or `:unchanged`.
+  # One that can't be followed is stored as it came: an upload doesn't fail
+  # over its metadata.
+  @spec stripped(Model.target(), atom() | String.t(), String.t() | nil, String.t()) ::
+          {:ok, binary()} | :unchanged
+  def stripped(target, collection_name, "image/" <> _ = mime_type, path) do
+    with [_ | _] = parts <- Model.strip_metadata(target, collection_name),
+         {:ok, content} <- File.read(path),
+         {:ok, stripped} <- strip_content(content, mime_type, parts) do
+      {:ok, stripped}
+    else
+      {:error, :malformed} ->
+        Logger.warning(
+          "[PhxMediaLibrary] an image for #{inspect(collection_name)} is stored with its " <>
+            "metadata: its structure can't be followed"
+        )
+
+        :unchanged
+
+      _nothing_to_remove ->
+        :unchanged
+    end
+  end
+
+  def stripped(_target, _collection_name, _mime_type, _path), do: :unchanged
 
   @doc """
   Generate the served WebP from the original, using the collection's WebP

@@ -8,12 +8,13 @@ defmodule PhxMediaLibrary.StorageWrapper do
 
   defstruct [:adapter, :config]
 
-  def put(%__MODULE__{adapter: adapter, config: config}, path, content) do
+  # `opts` go to the adapter with the disk's own, as `:content_type`.
+  def put(%__MODULE__{adapter: adapter, config: config}, path, content, opts \\ []) do
     Telemetry.span(
       [:phx_media_library, :storage],
       %{operation: :put, path: path, adapter: adapter},
       fn ->
-        result = adapter.put(path, content, config)
+        result = adapter.put(path, content, Keyword.merge(config, opts))
         {result, %{operation: :put, path: path, adapter: adapter}}
       end
     )

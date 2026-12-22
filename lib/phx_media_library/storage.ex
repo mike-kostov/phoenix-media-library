@@ -51,7 +51,11 @@ defmodule PhxMediaLibrary.Storage do
           content_length_range: {non_neg_integer(), pos_integer()}
         ]
 
-  @doc "Store content at the given path."
+  @doc """
+  Store content at the given path. `opts` are the disk's options, with a
+  `:content_type` when a file that was uploaded straight to storage is
+  replaced.
+  """
   @callback put(path(), content(), opts()) :: :ok | {:error, term()}
 
   @doc "Retrieve content from the given path."

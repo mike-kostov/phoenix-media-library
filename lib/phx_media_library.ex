@@ -64,6 +64,7 @@ defmodule PhxMediaLibrary do
     MimeDetector,
     Model,
     PathGenerator,
+    Pipeline,
     StorageWrapper,
     Telemetry
   }
@@ -1072,10 +1073,11 @@ defmodule PhxMediaLibrary do
   object, if the model doesn't declare the collection.
 
   An image is also read once in full, to check its dimensions against the
-  collection's limits and extract its metadata; set `max_size` to bound that
-  read. If the storage fails, the object is kept and the call can be
-  repeated. Its WebP, AVIF, variants, conversions and placeholder are made by
-  the background job.
+  collection's limits, extract its metadata and store it again without what
+  `strip_metadata:` removes; set `max_size` to bound that read. If the storage
+  fails, the object is kept and the call can be repeated; inside a transaction
+  of your own, that one is rolled back. Its WebP, AVIF, variants, conversions
+  and placeholder are made by the background job.
 
   ## Required options
 
@@ -1086,7 +1088,9 @@ defmodule PhxMediaLibrary do
   - `:disk`: storage disk (must match the one used for `presigned_upload/3`)
   - `:custom_properties`: user-defined metadata map, with the same refused
     keys as `with_custom_properties/2`
-  - `:checksum`: pre-computed checksum (e.g. from client-side hashing)
+  - `:checksum`: pre-computed checksum (e.g. from client-side hashing).
+    Replaced by the stored file's when metadata was removed from it, or, with
+    a warning, when it isn't that of the image
   - `:checksum_algorithm`: algorithm used (default: `"sha256"`)
   - `:content_type`, `:size`: accepted for compatibility and ignored; both
     are read from the stored object
@@ -1114,11 +1118,18 @@ defmodule PhxMediaLibrary do
         result =
           with :ok <- Media.check_new_properties(Keyword.get(opts, :custom_properties, %{})),
                {:ok, file_info, header} <- stored_file(storage, storage_path, filename),
-               {:ok, metadata} <-
-                 check_or_delete(model, collection_name, file_info, header, disk, storage_path),
-               file_info = Map.put(file_info, :metadata, metadata),
+               {:ok, checked} <-
+                 check_or_delete(
+                   model,
+                   collection_name,
+                   Map.put(file_info, :sent_checksum, sent_checksum(opts)),
+                   header,
+                   disk,
+                   storage_path
+                 ),
+               file_info = Map.merge(file_info, checked),
                attrs = external_attrs(model, collection_name, storage_path, disk, file_info, opts),
-               {:ok, media} <- insert_media(attrs) do
+               {:ok, media} <- insert_stored(attrs, checked[:content], storage, storage_path) do
             Model.enforce_collection_limits(model, collection_name, media)
             MediaAdder.enqueue_background(model, media)
             {:ok, media}
@@ -1152,9 +1163,10 @@ defmodule PhxMediaLibrary do
     end
   end
 
-  # Checks the object as an upload is checked, and returns its metadata. A
-  # refused object is deleted; one the storage failed to read is kept, so the
-  # call can be repeated.
+  # Checks the object as an upload is checked, and returns its metadata, and
+  # what to replace it with if some is to be removed from the file. A refused
+  # object is deleted; one the storage failed to read is kept, so the call can
+  # be repeated.
   defp check_or_delete(model, collection_name, file_info, header, disk, storage_path) do
     checked =
       case MediaAdder.validate_file(model, collection_name, file_info, header) do
@@ -1168,8 +1180,23 @@ defmodule PhxMediaLibrary do
     end
   end
 
+  defp sent_checksum(opts), do: {opts[:checksum], opts[:checksum_algorithm] || "sha256"}
+
+  defp insert_stored(attrs, nil, _storage, _path), do: insert_media(attrs)
+
+  defp insert_stored(attrs, content, storage, path) do
+    Pipeline.save_with_file(storage, path, content, attrs.mime_type, fn ->
+      insert_media(attrs)
+    end)
+  end
+
   defp external_attrs(model, collection_name, storage_path, disk, file_info, opts) do
-    checksum = Keyword.get(opts, :checksum)
+    # The caller's is of the file as it was sent.
+    {checksum, algorithm} =
+      case file_info do
+        %{checksum: checksum} -> {checksum, file_info.checksum_algorithm}
+        _ -> sent_checksum(opts)
+      end
 
     %{
       uuid: uuid_from_path(storage_path),
@@ -1190,7 +1217,7 @@ defmodule PhxMediaLibrary do
       mediable_id: model.id,
       order_column: Model.next_order(model, collection_name),
       checksum: checksum,
-      checksum_algorithm: if(checksum, do: Keyword.get(opts, :checksum_algorithm, "sha256"))
+      checksum_algorithm: if(checksum, do: algorithm)
     }
   end
 

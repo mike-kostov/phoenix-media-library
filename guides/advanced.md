@@ -160,8 +160,9 @@ After changing settings, `--rebuild` regenerates derivatives and metadata
 that already exist, all or
 `--only metadata,conversions,webp,avif,responsive,placeholders`
 (`--conversion thumb` for one conversion). `--only videos` reads the metadata
-of videos again; it isn't part of a plain `--rebuild`. Narrow any run with `--model`,
-`--collection` or `--disk`. `--strict` exits with status 1 when it finds
+of videos again, and `--only originals` removes from stored originals what
+`strip_metadata:` says, which can't be undone; a plain `--rebuild` does
+neither. Narrow any run with `--model`, `--collection` or `--disk`. `--strict` exits with status 1 when it finds
 errors, for scheduled jobs.
 
 ### The doctor on a schedule

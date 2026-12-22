@@ -19,6 +19,17 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
   every name you use, also in models that declared none. Media already stored
   under other names can still be read, moved and deleted, but not shown in
   `MediaLive`, which also uploads.
+- **Uploaded images are stored without their metadata** (ADR-029): the GPS
+  position, camera, dates and other EXIF, and the XMP, IPTC and comments that
+  editors such as Photoshop leave. The picture itself is copied bit for bit,
+  with its color profile and orientation. It holds for JPEG, PNG, WebP, AVIF
+  and HEIC, also when they are imported or sent straight to storage; GIF,
+  TIFF and videos are stored as they came. `media.metadata["exif"]` still has
+  the camera and the date. The video of a motion photo goes too, and the HDR
+  gain map of a JPEG. Set `strip_metadata: false`, in the config or on a collection, to
+  store files as they came, or remove less with `:metadata`, `:gps` or
+  `[:gps, :metadata]`. Images already stored change only with
+  `doctor --rebuild --only originals`.
 - **Requires Elixir 1.20 or later**, up from 1.15, and so Erlang/OTP 27 or
   later.
 - **Requires `image` 1.3 or later**, up from 0.73, if your app uses it. Set
@@ -53,6 +64,9 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
 ### Added
 - Compiling a model warns when it declares no collections, or when
   `has_media/1` or a conversion's `collections:` names one it doesn't declare.
+- `doctor --rebuild --only originals` removes the metadata from images already
+  stored, and from a WebP whose original `keep_original: false` deleted. It
+  can't be undone, so a plain `--rebuild` doesn't do it.
 - `metadata["animated"]` says whether a GIF or WebP has several frames, and
   so does `Pipeline.animated?/1`. Custom image processors can implement the
   optional `animated?/1`.

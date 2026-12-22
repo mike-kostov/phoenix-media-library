@@ -55,6 +55,11 @@ Found in 0.10.0's app upgrades (2026-10-09 to 2026-10-12):
   2026-10-13. The repository's CHANGELOG is corrected; the next package
   carries it.
 
+Found with spec 06 (2026-12-22):
+- HEIC files whose major brand is `msf1`, `hevc`, `hevx`, `heim` or `heis`,
+  such as a `.heics` sequence, are detected as `video/mp4`, so an image
+  collection refuses them.
+
 Database (`docs/ideas/db-performance.md`):
 - Retest fillfactor on the media table with the 0.10 write pattern: the
   100k rerun saw HOT updates at 20/s fall from 80% to 36–58%, as the

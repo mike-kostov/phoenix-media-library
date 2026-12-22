@@ -72,7 +72,7 @@ defmodule PhxMediaLibrary.Doctor do
 
   # Metadata first: placeholders are compared with its dimensions.
   @image_targets [:metadata, :webp, :avif, :conversions, :responsive, :placeholders]
-  @rebuild_targets @image_targets ++ [:videos]
+  @rebuild_targets @image_targets ++ [:originals, :videos]
 
   @examples 5
 
@@ -145,7 +145,9 @@ defmodule PhxMediaLibrary.Doctor do
   - `:repairs`: issue kinds to repair, e.g. `[:missing_conversions, :missing_placeholder]`
   - `:rebuild`: derivatives to regenerate for every image: `:webp`, `:avif`,
     `:conversions`, `:responsive`, `:placeholders`; and `:metadata`, to
-    extract again what was extracted before. `:videos` does that for videos:
+    extract again what was extracted before. `:originals` removes from the
+    stored originals what `strip_metadata:` says, which can't be undone (see
+    `PhxMediaLibrary.Pipeline.strip_original/2`). `:videos` extracts for videos:
     it needs FFmpeg, and reads each file whole into memory on storage without
     local files (S3)
   - `:conversions`: with `:rebuild` of `:conversions`, only these names
@@ -589,6 +591,9 @@ defmodule PhxMediaLibrary.Doctor do
         true -> []
       end
 
+    # Cleaned without an image processor.
+    targets = if image?(media), do: targets ++ [:originals], else: targets
+
     conversions = Keyword.get(opts, :conversions, [])
     for what <- targets, what in rebuild, do: {:rebuild, what, conversions}
   end
@@ -633,6 +638,9 @@ defmodule PhxMediaLibrary.Doctor do
   end
 
   defp run_step(media, {:rebuild, what, _}) when what in [:metadata, :videos], do: {:ok, media}
+
+  defp run_step(media, {:rebuild, :originals, _}),
+    do: continue(media, Pipeline.strip_original(media))
 
   defp run_step(media, {:rebuild, :webp, _}), do: continue(media, Pipeline.webp(media))
   defp run_step(media, {:rebuild, :avif, _}), do: continue(media, Pipeline.avif(media))

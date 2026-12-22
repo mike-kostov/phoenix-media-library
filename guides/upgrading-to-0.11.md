@@ -1,7 +1,8 @@
 # Upgrading to 0.11
 
 0.11 needs Elixir 1.20, `image` 1.3 if you use it, and a `collection` line
-for every collection name your app uses. There is no migration.
+for every collection name your app uses. It also removes the metadata from
+uploaded images, unless you tell it not to. There is no migration.
 
 ```elixir
 {:phx_media_library, "~> 0.11"}
@@ -73,7 +74,27 @@ Media already stored under an undeclared name can still be read, moved and
 deleted. `MediaLive` can't show it, as it also uploads; `<.media_gallery>`
 can.
 
-### 4. Check your body limits, if you update Plug
+### 4. Decide what uploaded images keep
+
+JPEG, PNG, WebP, AVIF and HEIC uploads are now stored without their GPS
+position, other EXIF, XMP, IPTC and comments (ADR-029). The picture and its
+color profile stay the same, and `metadata["exif"]` still has the camera and
+the date. Most apps want this and have nothing to do.
+
+If your users need the file exactly as they uploaded it, such as in an
+archive for photographers, say so before you deploy, for the app or for one
+collection:
+
+```elixir
+config :phx_media_library, strip_metadata: false
+
+collection :archive, strip_metadata: false
+```
+
+`:gps`, `:metadata` or `[:gps, :metadata]` remove less than everything
+([Phone photos](collections-and-conversions.md#phone-photos-and-their-metadata)).
+
+### 5. Check your body limits, if you update Plug
 
 `mix hex.audit` will probably ask for Plug 1.21, which fixes a security
 problem and lowers its default limits in `Plug.Parsers`:
@@ -124,7 +145,8 @@ are still served.
 
 Two kinds of media keep the old files, position included: conversions your
 model no longer declares, and media in the trash, whose records keep it too.
-After restoring an item, rebuild it with `--id`.
+After restoring an item, rebuild it with `--id`, and clean its original as
+below.
 
 If you store phone videos, correct their recorded sizes too. This needs
 FFmpeg, and on S3 it downloads each video whole into memory, so choose the
@@ -134,9 +156,22 @@ machine for it:
 mix phx_media_library.doctor --rebuild --only videos
 ```
 
-A WebP whose original is gone (`keep_original: false`) can't be made again.
-The rebuild reports it as failed, and that WebP still holds the GPS position.
-Upload the photo again if that matters.
+A WebP whose original is gone (`keep_original: false`) can't be made again,
+so the rebuild reports it as failed. The next command cleans it.
+
+Images uploaded before 0.11 still have their metadata, GPS position included.
+To remove it, take a backup if you may want it later, then run this last:
+
+```bash
+mix phx_media_library.doctor --rebuild --only originals --dry-run
+mix phx_media_library.doctor --rebuild --only originals
+```
+
+It replaces each stored original with its clean copy, or the WebP where the
+original is gone, and updates its size and checksum. It follows
+`strip_metadata:`, and can't be undone. An original whose checksum doesn't
+match its record is reported and left alone. The URLs stay the same, so purge
+your CDN afterwards, and delete old versions if your bucket keeps them.
 
 One more repair is worth a look:
 
@@ -174,8 +209,11 @@ media preloaded, 0.10 may have left files in storage. On a local disk,
   shown. They were swapped. If your code swaps them back by looking at
   `metadata["exif"]["orientation"]`, remove that.
 - Files made from a photo carry no EXIF, XMP or IPTC, so no GPS position,
-  camera or copyright note either. The uploaded original is stored as it
-  came ([Phone photos](collections-and-conversions.md#phone-photos-and-their-metadata)).
+  camera or copyright note either. The uploaded image is stored without them
+  too, and without the video of a motion photo or the HDR gain map of a JPEG.
+- `media.size` and `media.checksum` are those of the stored file, so they can
+  differ from the file the user has. A `:checksum` you pass to
+  `complete_external_upload/4` is replaced when the file changed.
 - `metadata["exif"]` has no `"gps"`.
 - `min_width`, `max_height` and the other dimension limits compare the size
   as shown too.
@@ -210,5 +248,6 @@ document renderer runs as another user.
 
 | Feature | Where |
 |---|---|
+| `strip_metadata:`, what uploaded images keep | [Phone photos](collections-and-conversions.md#phone-photos-and-their-metadata) |
 | Compile warnings for undeclared collections | [Collections & conversions](collections-and-conversions.md#collections) |
 | `delete_many/2`, an optional callback for storage adapters | [Storage](storage.md#behaviour-callbacks) |

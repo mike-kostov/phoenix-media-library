@@ -164,7 +164,7 @@ if Code.ensure_loaded?(ExAws.S3) do
       bucket = Keyword.fetch!(opts, :bucket)
       # No ACL unless the disk sets one: AWS buckets with default settings
       # reject most ACLs, and R2 doesn't support them (ADR-025).
-      upload_opts = Keyword.take(opts, [:acl, :cache_control])
+      upload_opts = Keyword.take(opts, [:acl, :cache_control, :content_type])
 
       result =
         case content do

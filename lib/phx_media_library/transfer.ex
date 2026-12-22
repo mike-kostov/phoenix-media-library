@@ -70,13 +70,14 @@ defmodule PhxMediaLibrary.Transfer do
     # Before the source is fetched.
     Model.collection!(model, collection_name)
 
-    with_source(media, fn path, filename ->
+    # The stored file no longer has the EXIF its record does.
+    with_source(media, fn path, filename, metadata ->
       model
       |> MediaAdder.new(%{path: path, filename: filename})
       |> MediaAdder.with_custom_properties(
         Map.drop(media.custom_properties || %{}, @derived_properties)
       )
-      |> MediaAdder.to_collection(collection_name, opts)
+      |> MediaAdder.to_collection(collection_name, [copied_metadata: metadata] ++ opts)
     end)
   end
 
@@ -90,12 +91,22 @@ defmodule PhxMediaLibrary.Transfer do
     case (media.custom_properties || %{})["webp"] do
       webp when is_binary(webp) ->
         if StorageWrapper.exists?(storage, original),
-          do: LocalSource.with_stored_path(media, original, &fun.(&1, name)),
+          do: LocalSource.with_stored_path(media, original, &fun.(&1, name, media.metadata)),
           else:
-            LocalSource.with_stored_path(media, webp, &fun.(&1, Path.rootname(name) <> ".webp"))
+            LocalSource.with_stored_path(
+              media,
+              webp,
+              &fun.(&1, Path.rootname(name) <> ".webp", upright(media.metadata))
+            )
 
       _ ->
-        LocalSource.with_stored_path(media, original, &fun.(&1, name))
+        LocalSource.with_stored_path(media, original, &fun.(&1, name, media.metadata))
     end
   end
+
+  # The WebP was turned when it was made.
+  defp upright(%{"exif" => %{} = exif} = metadata),
+    do: %{metadata | "exif" => Map.delete(exif, "orientation")}
+
+  defp upright(metadata), do: metadata
 end

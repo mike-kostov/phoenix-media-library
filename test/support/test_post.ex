@@ -81,6 +81,11 @@ defmodule PhxMediaLibrary.TestPost do
       # GIF too, for animated images (spec 05).
       collection(:any_image, webp: true, avif: true, responsive: [widths: [160, 320]]),
       collection(:any_image_dropped, webp: [keep_original: false]),
+      # What is removed from the uploaded file (spec 06).
+      collection(:as_uploaded, strip_metadata: false),
+      collection(:no_position, strip_metadata: :gps),
+      collection(:no_editor, strip_metadata: :metadata),
+      collection(:camera_only, strip_metadata: [:gps, :metadata]),
       collection(:color_placeholder, placeholder: :color),
       collection(:big_placeholder, placeholder: [size: 48]),
       collection(:no_placeholder, placeholder: false),

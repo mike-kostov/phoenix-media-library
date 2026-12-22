@@ -473,6 +473,57 @@ defmodule PhxMediaLibrary.Config do
     do: Keyword.put_new(keyword, :type, :blur)
 
   @doc """
+  What is removed from the images an app stores, as a list of `:exif`,
+  `:gps` and `:metadata`: a collection's `strip_metadata:`, else the global
+  `config :phx_media_library, strip_metadata:`, else everything. Raises
+  `ArgumentError` when it is invalid.
+
+    * `true` (default) or `:all`: all EXIF, but for how a photo is turned, and
+      all that `:metadata` removes
+    * `:metadata`: what editors such as Photoshop leave: XMP, IPTC, comments.
+      The EXIF stays, position included
+    * `:gps`: the GPS position, from EXIF and XMP, and the video of a motion
+      photo, which has one too
+    * `[:gps, :metadata]`: both; the camera and the date stay
+    * `false`: nothing
+
+  ## Examples
+
+      iex> PhxMediaLibrary.Config.strip_metadata(:all)
+      [:exif, :metadata]
+
+      iex> PhxMediaLibrary.Config.strip_metadata([:gps, :metadata])
+      [:gps, :metadata]
+
+      iex> PhxMediaLibrary.Config.strip_metadata(false)
+      []
+
+  """
+  @spec strip_metadata(boolean() | atom() | [atom()] | nil) :: [:exif | :gps | :metadata]
+  def strip_metadata(override \\ nil)
+
+  def strip_metadata(nil) do
+    case Application.get_env(:phx_media_library, :strip_metadata, true) do
+      nil -> strip_metadata(true)
+      value -> strip_metadata(value)
+    end
+  end
+
+  def strip_metadata(false), do: []
+  def strip_metadata(all) when all in [true, :all], do: [:exif, :metadata]
+  def strip_metadata(part) when part in [:gps, :metadata], do: [part]
+
+  def strip_metadata(parts) do
+    if is_list(parts) and Enum.all?(parts, &(&1 in [:all, :gps, :metadata])) do
+      parts |> Enum.flat_map(&strip_metadata/1) |> Enum.uniq()
+    else
+      raise ArgumentError,
+            "strip_metadata: must be true, false, :all, :metadata, :gps or a list of these, " <>
+              "got #{inspect(parts)}"
+    end
+  end
+
+  @doc """
   Resolve the effective responsive-images settings for a collection.
 
   Same merge semantics as `resolve_webp/1`, over the existing `:responsive_images`

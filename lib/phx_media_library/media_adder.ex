@@ -14,6 +14,8 @@ defmodule PhxMediaLibrary.MediaAdder do
       |> PhxMediaLibrary.to_collection(:images)
   """
 
+  require Logger
+
   alias PhxMediaLibrary.{
     Collection,
     Config,
@@ -184,8 +186,10 @@ defmodule PhxMediaLibrary.MediaAdder do
 
   @doc false
   # For complete_external_upload/4: what an upload does with the whole file
-  # before storing it, for one already stored. Only images are fetched; the
-  # other files sent straight to storage are often too large to.
+  # before storing it, for one already stored: its metadata, and if some is to
+  # be removed the `:content` to replace it with, its size and its checksum.
+  # Only images are fetched; the other files sent straight to storage are often
+  # too large to.
   # `{:refused, reason}` is the file's fault, `{:error, reason}` the storage's.
   @spec inspect_stored(Ecto.Schema.t(), atom(), map(), atom(), String.t()) ::
           {:ok, map()} | {:refused, term()} | {:error, term()}
@@ -201,13 +205,49 @@ defmodule PhxMediaLibrary.MediaAdder do
       info = Map.put(info, :path, path)
 
       case validate_image_size(adder, collection_name, info) do
-        :ok -> maybe_extract_metadata(adder, info)
-        {:error, reason} -> {:refused, reason}
+        :ok ->
+          {:ok, metadata} = maybe_extract_metadata(adder, info)
+
+          {:ok,
+           info
+           |> checked_checksum()
+           |> Map.merge(stripped_info(model, collection_name, info))
+           |> Map.put(:metadata, metadata)}
+
+        {:error, reason} ->
+          {:refused, reason}
       end
     end)
   end
 
-  def inspect_stored(_model, _collection_name, _info, _disk, _path), do: {:ok, %{}}
+  def inspect_stored(_model, _collection_name, _info, _disk, _path), do: {:ok, %{metadata: %{}}}
+
+  # A checksum that isn't the file's would make it look damaged later. One of
+  # the file before it was cleaned, by a call that failed after that, is like it.
+  defp checked_checksum(%{sent_checksum: {sum, algorithm}, path: path})
+       when is_binary(sum) and algorithm in ~w(sha256 sha1 md5) do
+    content = File.read!(path)
+
+    if Media.compute_checksum(content, algorithm) == sum do
+      %{}
+    else
+      Logger.warning(
+        "[PhxMediaLibrary] the :checksum given for a direct upload isn't that of the stored " <>
+          "file, whose own is recorded"
+      )
+
+      content |> Pipeline.describe() |> Map.new()
+    end
+  end
+
+  defp checked_checksum(_info), do: %{}
+
+  defp stripped_info(model, collection_name, info) do
+    case Pipeline.stripped(model, collection_name, info.mime_type, info.path) do
+      {:ok, content} -> content |> Pipeline.describe() |> Map.new() |> Map.put(:content, content)
+      :unchanged -> %{}
+    end
+  end
 
   @doc false
   # For PhxMediaLibrary.import_media/2: the source checked like an upload
@@ -221,15 +261,16 @@ defmodule PhxMediaLibrary.MediaAdder do
         with {:ok, file_info, header} <- read_and_detect_mime(file_info),
              :ok <- validate_file(adder.model, collection_name, file_info, header),
              :ok <- validate_image_size(adder, collection_name, file_info),
-             {:ok, metadata} <- maybe_extract_metadata(adder, file_info),
-             do:
-               store(
-                 adder,
-                 collection_name,
-                 file_info,
-                 metadata,
-                 Keyword.put(opts, :derive_in_job, true)
-               )
+             {:ok, metadata} <- maybe_extract_metadata(adder, file_info) do
+          opts = Keyword.put(opts, :derive_in_job, true)
+
+          with_stripped(
+            adder,
+            collection_name,
+            file_info,
+            &store(adder, collection_name, &1, metadata, opts)
+          )
+        end
       after
         if file_info.temp, do: File.rm(file_info.path)
       end
@@ -256,9 +297,32 @@ defmodule PhxMediaLibrary.MediaAdder do
          :ok <- validate_file(adder.model, collection_name, file_info, header),
          :ok <- validate_image_size(adder, collection_name, file_info),
          {:ok, metadata} <- maybe_extract_metadata(adder, file_info),
-         {:ok, media} <- store_and_persist(adder, collection_name, file_info, metadata, opts) do
+         metadata = Pipeline.with_exif(metadata, opts[:copied_metadata]),
+         {:ok, media} <-
+           with_stripped(
+             adder,
+             collection_name,
+             file_info,
+             &store_and_persist(adder, collection_name, &1, metadata, opts)
+           ) do
       {:ok, process_conversions_and_finalize_webp(adder, media, collection_name)}
     end
+  end
+
+  # What is stored is a copy without the metadata the collection removes; the
+  # caller's file stays as it is. The record's metadata is read before.
+  defp with_stripped(adder, collection_name, file_info, store) do
+    case Pipeline.stripped(adder.model, collection_name, file_info.mime_type, file_info.path) do
+      {:ok, content} -> TempFiles.with_dir(&store_content(content, file_info, &1, store))
+      :unchanged -> store.(file_info)
+    end
+  end
+
+  defp store_content(content, file_info, dir, store) do
+    path = Path.join(dir, "image" <> Path.extname(file_info.path))
+
+    with :ok <- File.write(path, content),
+         do: store.(%{file_info | path: path, size: byte_size(content)})
   end
 
   defp resolve_source(%__MODULE__{source: source} = adder, collection_name) do
