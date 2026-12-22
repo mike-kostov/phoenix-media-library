@@ -61,10 +61,45 @@ defmodule PhxMediaLibrary.Model do
   def collection(target, collection_name) do
     module = model_module(target)
 
-    if module && function_exported?(module, :media_collections, 0) do
+    # Loaded first: function_exported?/3 is false for a module not yet used.
+    if module && Code.ensure_loaded?(module) && function_exported?(module, :media_collections, 0) do
       name = to_string(collection_name)
       Enum.find(module.media_collections(), &(to_string(&1.name) == name))
     end
+  end
+
+  @doc """
+  Like `collection/2`, but raises `ArgumentError` when the model doesn't
+  declare the collection. Used wherever a file is added: a misspelled name
+  would skip the limits of the collection it was meant for. Media already
+  stored is read with `collection/2`, so it stays usable after its collection
+  is renamed or removed.
+
+  ## Examples
+
+      PhxMediaLibrary.Model.collection!(post, :images)
+      #=> %PhxMediaLibrary.Collection{name: :images, ...}
+
+  """
+  @spec collection!(target(), atom() | String.t()) :: Collection.t()
+  def collection!(target, collection_name) do
+    collection(target, collection_name) ||
+      raise ArgumentError, undeclared(model_module(target), collection_name)
+  end
+
+  defp undeclared(module, collection_name) do
+    declared =
+      if function_exported?(module, :media_collections, 0),
+        do: Enum.map_join(module.media_collections(), ", ", &inspect(&1.name)),
+        else: ""
+
+    "#{inspect(module)} doesn't declare the media collection #{inspect(collection_name)}. " <>
+      if(declared == "", do: "It declares none. ", else: "It declares #{declared}. ") <>
+      "Fix the name, or add it to the model's collections: collection #{inspect(collection_name)}" <>
+      if(function_exported?(module, :media_collections, 0),
+        do: "",
+        else: " (the model needs `use PhxMediaLibrary.HasMedia`)"
+      )
   end
 
   @doc """

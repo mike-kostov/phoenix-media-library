@@ -405,6 +405,7 @@ defmodule MyApp.PostMediaTest do
     assert media.size > 0
   end
 
+  # Post declares `collection :uploads, max_size: 10_000_000`.
   test "rejects files exceeding max_size" do
     post = insert(:post)
 

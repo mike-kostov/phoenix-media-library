@@ -31,8 +31,6 @@ defmodule PhxMediaLibrary.MediaAdder do
     UrlGenerator
   }
 
-  require Logger
-
   defstruct [
     :model,
     :source,
@@ -121,6 +119,8 @@ defmodule PhxMediaLibrary.MediaAdder do
 
   @doc """
   Finalize and persist the media.
+
+  Raises `ArgumentError` if the model doesn't declare the collection.
   """
   @spec to_collection(t(), atom(), keyword()) :: {:ok, Media.t()} | {:error, term()}
   def to_collection(%__MODULE__{} = adder, collection_name, opts \\ []) do
@@ -159,7 +159,8 @@ defmodule PhxMediaLibrary.MediaAdder do
   Uploads and `PhxMediaLibrary.complete_external_upload/4` both use it, so a
   file is judged the same way however it arrives. `file_info` needs
   `:filename`, `:mime_type` (the type detected from the content) and `:size`;
-  `header` is the file's first bytes.
+  `header` is the file's first bytes. Raises `ArgumentError` if the model
+  doesn't declare the collection.
 
   ## Examples
 
@@ -220,8 +221,11 @@ defmodule PhxMediaLibrary.MediaAdder do
     end
   end
 
-  defp resolve_source(%__MODULE__{source: source} = adder, collection_name),
-    do: resolve_source(source, adder, collection_name)
+  defp resolve_source(%__MODULE__{source: source} = adder, collection_name) do
+    # Before anything is read or downloaded.
+    Model.collection!(adder.model, collection_name)
+    resolve_source(source, adder, collection_name)
+  end
 
   defp resolve_source({:url, url, url_opts}, adder, collection_name),
     do: download_from_url(url, adder, collection_name, url_opts)
@@ -384,37 +388,11 @@ defmodule PhxMediaLibrary.MediaAdder do
   end
 
   defp validate_collection(model, collection_name, file_info) do
-    case Model.collection(model, collection_name) do
-      nil ->
-        # No explicit collection config - allow any file
-        warn_undeclared_once(Model.model_module(model), collection_name)
-        {:ok, :no_config}
+    config = Model.collection!(model, collection_name)
 
-      %Collection{} = config ->
-        with :ok <- validate_mime_type(config, file_info),
-             :ok <- validate_file_size(config, file_info) do
-          {:ok, config}
-        end
-    end
-  end
-
-  # A misspelled name skips the checks of the collection it was meant for. A
-  # model that declares no collections chose to work without them.
-  defp warn_undeclared_once(module, collection_name) do
-    name = to_string(collection_name)
-    logged_key = {__MODULE__, :undeclared_logged, module, name}
-
-    with true <- function_exported?(module, :media_collections, 0),
-         [_ | _] = collections <- module.media_collections(),
-         false <- :persistent_term.get(logged_key, false) do
-      :persistent_term.put(logged_key, true)
-
-      Logger.warning(
-        "[PhxMediaLibrary] #{inspect(module)} doesn't declare a collection #{inspect(name)}, " <>
-          "so no accepted types, sizes or other limits apply to its files. " <>
-          "Declared: #{Enum.map_join(collections, ", ", & &1.name)}"
-      )
-    end
+    with :ok <- validate_mime_type(config, file_info),
+         :ok <- validate_file_size(config, file_info),
+         do: {:ok, config}
   end
 
   defp validate_mime_type(%Collection{accepts: accepts}, file_info)

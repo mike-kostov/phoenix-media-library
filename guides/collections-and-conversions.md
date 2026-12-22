@@ -37,9 +37,24 @@ media_collections do
 end
 ```
 
-A name the model doesn't declare is accepted too, but none of these limits
-apply to it. In a model that declares collections it is logged as a warning,
-because it is often a typo.
+Files go only to collections the model declares. Any other name raises
+`ArgumentError`, because a typo would skip the limits above:
+
+```elixir
+post |> PhxMediaLibrary.add(upload) |> PhxMediaLibrary.to_collection(:imags)
+# ** (ArgumentError) MyApp.Post doesn't declare the media collection :imags.
+#    It declares :images, :documents, ...
+```
+
+An upload form raises when it opens, and an import reports the entry as
+failed. The compiler warns when a model declares no collections, or when
+`has_media(:name)` or a conversion's `collections:` names one that isn't
+declared. It sees the collections as they are at compile time, so a list
+read from runtime config can get a warning it doesn't deserve.
+
+Media stored before a collection was renamed or removed can still be read,
+moved and deleted, and shown with `<.media_gallery>`. `MediaLive` also
+uploads, so it needs a declared collection.
 
 ### File naming
 

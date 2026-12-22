@@ -7,11 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+- **Files go only to declared collections** (ADR-028). Adding a file to a
+  collection the model doesn't declare raises `ArgumentError`; it was
+  accepted, without any limits, so a misspelled name skipped them silently.
+  `allow_media_upload/3` and `MediaLive` raise as soon as the form opens, and
+  an import reports the entry as failed. Add a `collection :name` line for
+  every name you use, also in models that declared none. Media already stored
+  under other names can still be read, moved and deleted, but not shown in
+  `MediaLive`, which also uploads.
+
 ### Added
-- A warning when a file goes to a collection the model doesn't declare,
-  logged once per model and name. Such a collection has no accepted types or
-  size limits, so a misspelled name skipped them silently. The upload is still
-  accepted, and a model that declares no collections logs nothing.
+- Compiling a model warns when it declares no collections, or when
+  `has_media/1` or a conversion's `collections:` names one it doesn't declare.
 
 ## [0.10.1] - 2026-11-07
 
