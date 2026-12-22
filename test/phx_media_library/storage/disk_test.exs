@@ -19,6 +19,45 @@ defmodule PhxMediaLibrary.Storage.DiskTest do
       assert File.read!(file_path) == "Hello, World!"
     end
 
+    test "replaces a file at once, keeping its permissions", %{opts: opts, tmp_dir: tmp_dir} do
+      :ok = Disk.put("photo.jpg", "old picture", opts)
+      path = Path.join(tmp_dir, "photo.jpg")
+      File.chmod!(path, 0o640)
+      reader = File.open!(path, [:read, :binary])
+
+      assert :ok = Disk.put("photo.jpg", "new", opts)
+
+      # Whoever is reading the old file gets all of it.
+      assert IO.binread(reader, 100) == "old picture"
+      File.close(reader)
+      assert File.read!(path) == "new"
+      assert Bitwise.band(File.stat!(path).mode, 0o777) == 0o640
+      assert File.ls!(tmp_dir) == ["photo.jpg"]
+    end
+
+    test "writes into a file it can't replace", %{opts: opts, tmp_dir: tmp_dir} do
+      # A link stays one, a name can be as long as the system allows, and the
+      # folder may take no new files.
+      target = Path.join(tmp_dir, "target")
+      File.write!(target, "old")
+      File.ln_s!(target, Path.join(tmp_dir, "link.jpg"))
+      assert :ok = Disk.put("link.jpg", "new", opts)
+      assert File.read!(target) == "new"
+
+      long = String.duplicate("a", 251) <> ".jpg"
+      for content <- ["old", "new"], do: assert(:ok = Disk.put(long, content, opts))
+      assert File.read!(Path.join(tmp_dir, long)) == "new"
+
+      :ok = Disk.put("closed/photo.jpg", "old", opts)
+      closed = Path.join(tmp_dir, "closed")
+      File.chmod!(closed, 0o500)
+      result = Disk.put("closed/photo.jpg", "new", opts)
+      File.chmod!(closed, 0o700)
+      assert result == :ok
+      assert File.read!(Path.join(closed, "photo.jpg")) == "new"
+      assert File.ls!(closed) == ["photo.jpg"]
+    end
+
     test "creates nested directories", %{opts: opts, tmp_dir: tmp_dir} do
       assert :ok = Disk.put("deep/nested/path/file.txt", "Content", opts)
 

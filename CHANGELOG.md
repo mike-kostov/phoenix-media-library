@@ -61,6 +61,9 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
   `--reextract`.
 
 ### Fixed
+- On local disks, a file that is replaced, as `doctor --rebuild` does, is
+  there in full at every moment. Someone who opened it while it was written
+  got a part of it, and it stayed like that if the app stopped meanwhile.
 - Portrait photos from phones, which are stored lying down with an EXIF
   orientation, are measured and processed as they are shown. Their `width`
   and `height` were swapped, on `<img>` too; variants were narrower than the
