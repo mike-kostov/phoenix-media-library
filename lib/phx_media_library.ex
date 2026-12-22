@@ -154,6 +154,10 @@ defmodule PhxMediaLibrary do
 
   @doc """
   Attach custom properties (metadata) to the media.
+
+  The keys that name the library's own files (`webp`, `webp_width`,
+  `webp_height`, `avif`) are refused by `to_collection/3` with
+  `{:error, {:reserved_properties, keys}}`.
   """
   @spec with_custom_properties(MediaAdder.t(), map()) :: MediaAdder.t()
   defdelegate with_custom_properties(adder, properties), to: MediaAdder
@@ -1064,7 +1068,8 @@ defmodule PhxMediaLibrary do
   ## Optional options
 
   - `:disk`: storage disk (must match the one used for `presigned_upload/3`)
-  - `:custom_properties`: user-defined metadata map
+  - `:custom_properties`: user-defined metadata map, with the same refused
+    keys as `with_custom_properties/2`
   - `:checksum`: pre-computed checksum (e.g. from client-side hashing)
   - `:checksum_algorithm`: algorithm used (default: `"sha256"`)
   - `:content_type`, `:size`: accepted for compatibility and ignored; both
@@ -1090,7 +1095,8 @@ defmodule PhxMediaLibrary do
       %{collection: collection_name, source_type: :external, model: model},
       fn ->
         result =
-          with {:ok, file_info, header} <- stored_file(storage, storage_path, filename),
+          with :ok <- Media.check_new_properties(Keyword.get(opts, :custom_properties, %{})),
+               {:ok, file_info, header} <- stored_file(storage, storage_path, filename),
                :ok <-
                  validate_or_delete(
                    model,

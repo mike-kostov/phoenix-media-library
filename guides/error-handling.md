@@ -50,6 +50,7 @@ media = PhxMediaLibrary.to_collection!(adder, :images)
 | `{:file_too_large, actual, max}` | The file exceeds the collection's `:max_size` (also from `presigned_upload/3` for a declared `:size`) |
 | `{:content_type_mismatch, detected, declared}` | The content doesn't match the type its extension declares |
 | `{:image_too_large, pixels, max}` | The image has more pixels than `:max_pixels` allows |
+| `{:reserved_properties, keys}` | The custom properties set keys that name the library's own files, such as `webp` or `avif` |
 | `{:download_failed, reason}` | `add_from_url/3` couldn't fetch the file |
 | `:not_found` | The media record, or a direct upload's stored object, doesn't exist |
 | `{:partial, saved, failed}` | Some uploads in `consume_media/5` failed; `saved` were stored |
