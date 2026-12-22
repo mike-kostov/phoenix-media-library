@@ -271,6 +271,10 @@ By default, PhxMediaLibrary uses `Task.Supervisor` for background conversion
 processing. This is fine for development but doesn't survive restarts or
 support retries. For production, use the Oban adapter.
 
+An upload inside your own `Repo.transaction/2` is processed after the commit
+with either. The task waits up to a minute for it, then gives up and logs a
+warning; an Oban job is committed with the media, so it has no limit.
+
 ### 1. Add Oban to your dependencies
 
 ```elixir
