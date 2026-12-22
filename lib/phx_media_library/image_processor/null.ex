@@ -12,14 +12,14 @@ defmodule PhxMediaLibrary.ImageProcessor.Null do
   stored, but conversions, WebP, AVIF and placeholders are skipped.
 
       # mix.exs: add this to get image processing
-      {:image, "~> 0.54"}
+      {:image, "~> 1.3"}
   """
 
   @behaviour PhxMediaLibrary.ImageProcessor
 
   @error_message """
   No image processor is available. To use image conversions and responsive \
-  images, add {:image, "~> 0.54"} to your dependencies and set:
+  images, add {:image, "~> 1.3"} to your dependencies and set:
 
       config :phx_media_library, image_processor: PhxMediaLibrary.ImageProcessor.Image
 

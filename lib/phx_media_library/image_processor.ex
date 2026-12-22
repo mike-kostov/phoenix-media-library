@@ -113,7 +113,7 @@ defmodule PhxMediaLibrary.ImageProcessor do
       Logger.warning(
         "[PhxMediaLibrary] images are stored as uploaded: without the :image library " <>
           "(libvips) there are no WebP, AVIF, responsive sizes, conversions or " <>
-          ~s(placeholders. Add {:image, "~> 0.63"} to your deps.)
+          ~s(placeholders. Add {:image, "~> 1.3"} to your deps.)
       )
     end
 

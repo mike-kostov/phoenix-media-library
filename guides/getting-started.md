@@ -12,7 +12,7 @@ def deps do
     {:phx_media_library, "~> 0.10"},
 
     # Optional: Image processing (requires libvips)
-    {:image, "~> 0.73"},
+    {:image, "~> 1.3"},
 
     # Optional: S3 storage
     {:ex_aws, "~> 2.5"},

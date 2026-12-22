@@ -137,8 +137,8 @@ checksum index if your app looks media up by checksum.
 
 Without the `:image` library, images are stored as uploaded: no WebP,
 AVIF, widths, conversions or placeholders. 0.10 says so: the first image
-upload logs a warning, and the doctor's report shows it. Add
-`{:image, "~> 0.63"}` to get them.
+upload logs a warning, and the doctor's report shows it. Add `:image` to
+your dependencies to get them ([Getting Started](getting-started.md)).
 
 ### Hooks
 
