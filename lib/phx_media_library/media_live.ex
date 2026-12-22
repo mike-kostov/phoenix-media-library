@@ -100,6 +100,10 @@ if Code.ensure_loaded?(Phoenix.LiveComponent) do
       socket = assign(socket, assigns)
       collection_name = socket.assigns.collection
 
+      # Also in the first, disconnected render, so a wrong name fails the page
+      # request and not only its socket.
+      PhxMediaLibrary.Model.collection!(socket.assigns.model, collection_name)
+
       # Derive a unique upload name from the component id to avoid collisions
       # when multiple MediaLive components are on the same page.
       upload_name = upload_name(socket.assigns.id)
@@ -635,7 +639,7 @@ if Code.ensure_loaded?(Phoenix.LiveComponent) do
     end
 
     defp build_upload_opts(model, collection_name, assigns) do
-      collection_config = PhxMediaLibrary.Model.collection(model, collection_name)
+      collection_config = PhxMediaLibrary.Model.collection!(model, collection_name)
 
       opts = [max_file_size: 10_000_000]
 

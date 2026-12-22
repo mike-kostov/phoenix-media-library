@@ -46,6 +46,10 @@ defmodule PhxMediaLibrary.HasMediaDSLTest do
       has_media()
     end
 
+    media_collections do
+      collection(:images)
+    end
+
     media_conversions do
       # `conversion` should also work inside the block
       conversion(:tiny, width: 50, height: 50, fit: :contain)
@@ -89,6 +93,8 @@ defmodule PhxMediaLibrary.HasMediaDSLTest do
       has_media()
       has_media(:images)
     end
+
+    def media_collections, do: [collection(:images)]
   end
 
   # Schema with user-defined __media_type__/0
@@ -103,6 +109,7 @@ defmodule PhxMediaLibrary.HasMediaDSLTest do
     end
 
     def __media_type__, do: "my_custom_type"
+    def media_collections, do: [collection(:images)]
   end
 
   # Minimal schema — no collections, no conversions, no overrides
@@ -186,6 +193,8 @@ defmodule PhxMediaLibrary.HasMediaDSLTest do
         # nested inside :photos — the explicit :collections wins.
         convert(:shared_thumb, width: 100, collections: [:photos, :avatars])
       end
+
+      collection(:avatars)
     end
   end
 

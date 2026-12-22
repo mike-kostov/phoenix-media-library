@@ -29,6 +29,10 @@ case PhxMediaLibrary.to_collection(adder, :images) do
 end
 ```
 
+A mistake in the code is not returned but raised: adding a file to a
+collection the model doesn't declare raises `ArgumentError`, with the names
+it does declare.
+
 ### Bang versions
 
 Functions that return tagged tuples have `!` bang counterparts that raise on

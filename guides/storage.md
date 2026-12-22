@@ -207,7 +207,8 @@ your CDN after a rebuild.
 
 Large files can go from the browser straight to S3 without passing through
 your server. The server signs the upload, the browser sends the file, and
-the server records it afterwards.
+the server records it afterwards. The model declares the collection as for
+any upload, here `collection :videos, accepts: ~w(video/mp4), max_size: 100_000_000`.
 
 ```elixir
 {:ok, upload} =

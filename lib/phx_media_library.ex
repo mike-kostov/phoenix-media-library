@@ -192,6 +192,8 @@ defmodule PhxMediaLibrary do
 
   - `:disk` - Override the storage disk for this media
 
+  Raises `ArgumentError` if the model doesn't declare the collection.
+
   ## Examples
 
       post
@@ -973,7 +975,8 @@ defmodule PhxMediaLibrary do
 
   Returns `{:error, {:file_too_large, size, max}}` when the declared
   `:size` is over the limit, and `{:error, :not_supported}` if the storage
-  adapter can't sign uploads (e.g. local disk storage).
+  adapter can't sign uploads (e.g. local disk storage). Raises
+  `ArgumentError` if the model doesn't declare the collection.
 
   ## Options
 
@@ -1014,6 +1017,7 @@ defmodule PhxMediaLibrary do
            }}
           | {:error, term()}
   def presigned_upload(model, collection_name, opts \\ []) do
+    Model.collection!(model, collection_name)
     filename = opts |> Keyword.fetch!(:filename) |> FileName.safe()
     max_size = max_upload_size(model, collection_name, opts)
 
@@ -1064,7 +1068,8 @@ defmodule PhxMediaLibrary do
   the client, and checked against the collection like any upload (accepted
   types, `max_size`, content matching the extension). An object that fails
   is deleted and the call returns `{:error, reason}`; a missing object
-  returns `{:error, :not_found}`.
+  returns `{:error, :not_found}`. Raises `ArgumentError`, and keeps the
+  object, if the model doesn't declare the collection.
 
   An image is also read once in full, to check its dimensions against the
   collection's limits and extract its metadata; set `max_size` to bound that
@@ -1097,6 +1102,7 @@ defmodule PhxMediaLibrary do
   @spec complete_external_upload(Ecto.Schema.t(), atom(), String.t(), keyword()) ::
           {:ok, Media.t()} | {:error, term()}
   def complete_external_upload(model, collection_name, storage_path, opts) do
+    Model.collection!(model, collection_name)
     filename = opts |> Keyword.fetch!(:filename) |> FileName.safe()
     disk = Keyword.get(opts, :disk) || Model.default_disk(model, collection_name)
     storage = Config.storage_adapter(disk)
@@ -1278,10 +1284,7 @@ defmodule PhxMediaLibrary do
         max
 
       :error ->
-        case Model.collection(model, collection_name) do
-          %{max_size: max} -> max
-          nil -> nil
-        end
+        Model.collection!(model, collection_name).max_size
     end
   end
 

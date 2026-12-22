@@ -17,7 +17,15 @@ defmodule PhxMediaLibrary.Transfer do
       {:ok, moved} = PhxMediaLibrary.Transfer.move(media, other_post, :gallery)
   """
 
-  alias PhxMediaLibrary.{Config, LocalSource, Media, MediaAdder, PathGenerator, StorageWrapper}
+  alias PhxMediaLibrary.{
+    Config,
+    LocalSource,
+    Media,
+    MediaAdder,
+    Model,
+    PathGenerator,
+    StorageWrapper
+  }
 
   # What the library itself keeps in custom_properties: the WebP and AVIF
   # steps record their files there. The new record makes its own.
@@ -59,6 +67,9 @@ defmodule PhxMediaLibrary.Transfer do
   end
 
   defp add_again(media, model, collection_name, opts) do
+    # Before the source is fetched.
+    Model.collection!(model, collection_name)
+
     with_source(media, fn path, filename ->
       model
       |> MediaAdder.new(%{path: path, filename: filename})

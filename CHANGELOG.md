@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+- **Files go only to declared collections** (ADR-028). Adding a file to a
+  collection the model doesn't declare raises `ArgumentError`; it was
+  accepted, without any limits, so a misspelled name skipped them silently.
+  `allow_media_upload/3` and `MediaLive` raise as soon as the form opens, and
+  an import reports the entry as failed. Add a `collection :name` line for
+  every name you use, also in models that declared none. Media already stored
+  under other names can still be read, moved and deleted, but not shown in
+  `MediaLive`, which also uploads.
+
 ### Changed
 - Uploads and background jobs on S3 download less. An upload no longer
   fetches the original it has just stored to make its responsive variants,
@@ -23,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Files that can't be deleted from storage are logged as a warning when their
   media is deleted, moved or renamed. The error was ignored, so nothing told
   you they were still there.
+
+### Added
+- Compiling a model warns when it declares no collections, or when
+  `has_media/1` or a conversion's `collections:` names one it doesn't declare.
 
 ### Fixed
 - Custom properties can no longer set `avif`, which names the media's AVIF

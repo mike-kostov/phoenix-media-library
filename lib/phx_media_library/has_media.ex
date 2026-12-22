@@ -181,6 +181,7 @@ defmodule PhxMediaLibrary.HasMedia do
         only: [media_collections: 1, media_conversions: 1]
 
       @before_compile PhxMediaLibrary.HasMedia
+      @after_verify PhxMediaLibrary.HasMedia
 
       # Store the explicit override (nil if not provided) so we can
       # resolve it in __before_compile__ and has_media() macro.
@@ -233,6 +234,7 @@ defmodule PhxMediaLibrary.HasMedia do
       |> Module.get_attribute(:__phx_media_conversions__)
       |> Enum.reverse()
 
+    location = [module: env.module, file: Path.relative_to_cwd(env.file), line: env.line]
     media_type_def = build_media_type_def(user_defined_media_type?, override)
     helpers = build_helpers()
 
@@ -245,11 +247,80 @@ defmodule PhxMediaLibrary.HasMedia do
       )
 
     quote do
+      @doc false
+      def __media_location__, do: unquote(location)
+
       unquote(media_type_def)
       unquote_splicing(dsl_defs)
       unquote(helpers)
     end
   end
+
+  # -------------------------------------------------------------------------
+  # __after_verify__: compile-time warnings about collection names
+  # -------------------------------------------------------------------------
+
+  @doc false
+  # Adding a file to an undeclared collection raises (Model.collection!/2).
+  # What the model itself gets wrong can be told when it compiles. This runs
+  # once the module and what it calls are compiled, so it works for both ways
+  # of declaring collections.
+  def __after_verify__(module) do
+    case declarations(module) do
+      {[], _conversions} ->
+        warn(module, "declares no media collections, so no file can be added to it")
+
+      {collections, conversions} ->
+        warn_undeclared(module, Enum.map(collections, &to_string(&1.name)), conversions)
+
+      :unavailable ->
+        :ok
+    end
+  end
+
+  # The model's functions may need what only a running app has, such as its
+  # runtime config or a process. Adding a file still checks the name.
+  defp declarations(module) do
+    {module.media_collections(), module.media_conversions()}
+  catch
+    _kind, _reason -> :unavailable
+  end
+
+  defp warn_undeclared(module, declared, conversions) do
+    for name <- association_collections(module), name not in declared do
+      warn(module, "has has_media(:#{name}), but declares no such collection")
+    end
+
+    for conversion <- conversions,
+        name <- conversion.collections,
+        to_string(name) not in declared do
+      warn(
+        module,
+        "limits the conversion #{inspect(conversion.name)} to #{inspect(name)}, " <>
+          "but declares no such collection"
+      )
+    end
+
+    :ok
+  end
+
+  defp association_collections(module) do
+    if function_exported?(module, :__schema__, 1) do
+      for name <- module.__schema__(:associations),
+          %{related: PhxMediaLibrary.Media, where: where} <- [
+            module.__schema__(:association, name)
+          ],
+          # A hand-written association may have another condition here.
+          collection = where[:collection_name],
+          is_binary(collection),
+          do: collection
+    else
+      []
+    end
+  end
+
+  defp warn(module, message),
+    do: IO.warn("#{inspect(module)} #{message}", module.__media_location__())
 
   # Build the __media_type__/0 definition unless the user already defined one.
   defp build_media_type_def(true = _user_defined?, _override), do: nil
