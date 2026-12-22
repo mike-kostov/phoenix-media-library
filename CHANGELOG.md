@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Custom properties can no longer set `avif`, which names the media's AVIF
+  file: `update_custom_properties/2` accepted it, and deleting the media then
+  deleted whatever file it named. `with_custom_properties/2`,
+  `import_media/2` and `complete_external_upload/4` accepted `avif`, `webp`,
+  `webp_width` and `webp_height`. All are now refused with the reason
+  `{:reserved_properties, keys}`; for `with_custom_properties/2`,
+  `to_collection/3` returns it.
+
 ## [0.10.1] - 2026-11-07
 
 Upgrading from 0.10.0: if your app uses `image`, update both together with

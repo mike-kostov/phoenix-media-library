@@ -84,6 +84,10 @@ defmodule PhxMediaLibrary.MediaAdder do
 
   @doc """
   Set custom properties.
+
+  The keys that name the library's own files (`webp`, `webp_width`,
+  `webp_height`, `avif`) are refused when the media is added, with
+  `{:error, {:reserved_properties, keys}}`.
   """
   @spec with_custom_properties(t(), map()) :: t()
   def with_custom_properties(%__MODULE__{} = adder, properties) when is_map(properties) do
@@ -130,7 +134,8 @@ defmodule PhxMediaLibrary.MediaAdder do
 
     Telemetry.span([:phx_media_library, :add], telemetry_metadata, fn ->
       result =
-        with {:ok, file_info} <- resolve_source(adder, collection_name) do
+        with :ok <- Media.check_new_properties(adder.custom_properties),
+             {:ok, file_info} <- resolve_source(adder, collection_name) do
           try do
             add_file(adder, collection_name, file_info, opts)
           after
@@ -178,7 +183,8 @@ defmodule PhxMediaLibrary.MediaAdder do
   # are left to the background job (enqueue_background/2).
   @spec prepare(t(), atom() | String.t(), keyword()) :: {:ok, Media.t()} | {:error, term()}
   def prepare(%__MODULE__{} = adder, collection_name, opts \\ []) do
-    with {:ok, file_info} <- resolve_source(adder, collection_name) do
+    with :ok <- Media.check_new_properties(adder.custom_properties),
+         {:ok, file_info} <- resolve_source(adder, collection_name) do
       try do
         with {:ok, file_info, header} <- read_and_detect_mime(file_info),
              :ok <- validate_file(adder.model, collection_name, file_info, header),
