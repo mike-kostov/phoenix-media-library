@@ -47,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when the record has media preloaded. They deleted every row but only the
   files of the preloaded media, so files uploaded after the preload, or left
   out by its query, stayed. Both now read the rows from the database.
+- `reorder/3` with only some of a collection's IDs moves the other items
+  after them, as documented. They kept their old positions, so the two sets
+  got mixed. IDs that aren't in the collection no longer leave gaps, and an
+  invalid ID is ignored instead of raising. Reorders of the same collection
+  at the same time run one after the other; on PostgreSQL they could fail with
+  a deadlock.
 
 ## [0.10.1] - 2026-11-07
 
