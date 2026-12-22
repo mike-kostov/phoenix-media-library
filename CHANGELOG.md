@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Files that can't be deleted from storage are logged as a warning when their
   media is deleted, moved or renamed. The error was ignored, so nothing told
   you they were still there.
+- `:blur` placeholders of wide-gamut photos (Display P3, as phones save them)
+  show the photo's real colors. They were slightly dull. Placeholders already
+  stored stay as they are.
 
 ### Added
 - Compiling a model warns when it declares no collections, or when
