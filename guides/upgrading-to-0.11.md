@@ -105,7 +105,7 @@ S3, that includes `ex_aws` and `ex_aws_s3`:
 mix hex.audit
 ```
 
-Then rebuild your images once. The pictures made from phone photos had the
+Then rebuild your media once. The pictures made from phone photos had the
 wrong sizes, and this makes them again from the originals:
 
 ```bash
@@ -121,6 +121,14 @@ has are made again also when its collection no longer asks for them, as they
 are still served. Two kinds of files stay as they are: those of conversions
 your model no longer declares, and those of media in the trash. After
 restoring an item, rebuild it with `--id`.
+
+If you store phone videos, correct their recorded sizes too. This needs
+FFmpeg, and on S3 it downloads each video whole into memory, so choose the
+machine for it:
+
+```bash
+mix phx_media_library.doctor --rebuild --only videos
+```
 
 One more repair is worth a look:
 
@@ -152,10 +160,10 @@ media preloaded, 0.10 may have left files in storage. On a local disk,
 - Cropped conversions no longer carry the photo's EXIF thumbnail, which
   still showed what was cropped away.
 
-### Photos from phones
+### Photos and videos from phones
 
-- The `width` and `height` of a portrait phone photo are those of the photo
-  as shown. They were swapped. If your code swaps them back by looking at
+- The `width` and `height` of a portrait phone photo or video are those
+  shown. They were swapped. If your code swaps them back by looking at
   `metadata["exif"]["orientation"]`, remove that.
 - `min_width`, `max_height` and the other dimension limits compare the size
   as shown too.

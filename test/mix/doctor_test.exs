@@ -179,6 +179,48 @@ defmodule Mix.Tasks.PhxMediaLibrary.DoctorTest do
     refute content == "stale"
   end
 
+  test "--rebuild --only metadata or videos extracts it again", %{png: png} do
+    image = add(png, :images)
+    video = create_temp_file(<<0, 0, 0, 24, "ftypisom", 0, 0, 2, 0, "isomiso2">>, "clip.mp4")
+    on_exit(fn -> File.rm(video) end)
+
+    {:ok, video} =
+      create_test_post()
+      |> PhxMediaLibrary.add(video)
+      |> PhxMediaLibrary.to_collection(:images, disk: :local)
+
+    for media <- [image, video] do
+      metadata = Map.merge(media.metadata, %{"format" => "stale"})
+      {:ok, _} = media |> Ecto.Changeset.change(metadata: metadata) |> Repo.update()
+    end
+
+    doctor(["--rebuild", "--only", "metadata", "--yes"])
+
+    assert output() =~ "Rebuild metadata: 1"
+    assert Repo.reload!(image).metadata["format"] == "png"
+    assert Repo.reload!(video).metadata["format"] == "stale"
+
+    # Without FFmpeg it can't be done, and the doctor says so.
+    restore_env_on_exit(:video_processor)
+    Application.put_env(:phx_media_library, :video_processor, PhxMediaLibrary.VideoProcessor.Null)
+    doctor(["--rebuild", "--only", "videos", "--yes"])
+    assert output() =~ "1 failed"
+
+    defmodule Probe do
+      @behaviour PhxMediaLibrary.VideoProcessor
+      @impl true
+      def available?, do: true
+      @impl true
+      def extract_metadata(_path), do: {:ok, %{"width" => 720, "height" => 1280}}
+      @impl true
+      def extract_poster(_path, _offset), do: {:error, :none}
+    end
+
+    Application.put_env(:phx_media_library, :video_processor, Probe)
+    doctor(["--rebuild", "--only", "videos", "--yes"])
+    assert %{"format" => "mp4", "width" => 720} = Repo.reload!(video).metadata
+  end
+
   test "--regenerate creates a missing AVIF", %{png: png} do
     media = add(png, :avif_photos)
     avif = media.custom_properties["avif"]

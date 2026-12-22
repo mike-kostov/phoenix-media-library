@@ -62,6 +62,9 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
   `srcset` said; `max_dimension: 100` made a 56x75 WebP instead of 75x100;
   and the WebP needed the browser to turn it. Dimension limits compare the
   size as shown. Media already stored needs `doctor --rebuild`.
+- The `width` and `height` of a portrait phone video are those of the video
+  as shown. They were swapped, unlike the poster's. Videos already stored
+  need `doctor --rebuild --only videos`.
 - Rebuilding responsive variants or conversions deletes the variants it
   replaces, in widths the image no longer has. They stayed in storage with
   no record of them.

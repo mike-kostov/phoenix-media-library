@@ -256,7 +256,8 @@ defmodule PhxMediaLibrary.Doctor.CLI do
     rebuild = if opts[:rebuild], do: rebuild_targets(opts), else: []
 
     plan =
-      repair_plan(report, repairs) ++ for(what <- rebuild, do: {"Rebuild #{what}", report.images})
+      repair_plan(report, repairs) ++
+        for(what <- rebuild, do: {"Rebuild #{what}", rebuild_count(report, what)})
 
     plan = Enum.reject(plan, fn {_label, count} -> count == 0 end)
 
@@ -285,6 +286,9 @@ defmodule PhxMediaLibrary.Doctor.CLI do
         do: {"Repair: #{@labels[kind]}", count}
   end
 
+  defp rebuild_count(report, :videos), do: report.videos
+  defp rebuild_count(report, _derivative), do: report.images
+
   defp rebuild_targets(opts) do
     case opts[:only] do
       nil -> [:metadata, :webp, :avif, :conversions, :responsive, :placeholders]
@@ -293,6 +297,7 @@ defmodule PhxMediaLibrary.Doctor.CLI do
   end
 
   defp rebuild_target("metadata"), do: :metadata
+  defp rebuild_target("videos"), do: :videos
   defp rebuild_target("conversions"), do: :conversions
   defp rebuild_target("webp"), do: :webp
   defp rebuild_target("avif"), do: :avif
@@ -303,7 +308,7 @@ defmodule PhxMediaLibrary.Doctor.CLI do
     do:
       throw(
         {:usage,
-         "--only accepts metadata, conversions, webp, avif, responsive, placeholders; " <>
+         "--only accepts metadata, conversions, webp, avif, responsive, placeholders, videos; " <>
            "got #{inspect(other)}"}
       )
 

@@ -60,7 +60,9 @@ defmodule Mix.Tasks.PhxMediaLibrary.Doctor do
                         present (after changing conversion, WebP, AVIF,
                         responsive or placeholder settings)
         --only          With --rebuild: metadata, conversions, webp, avif,
-                        responsive and/or placeholders
+                        responsive, placeholders and/or videos (their
+                        metadata; left out unless named, as it downloads
+                        each video from S3)
                         (comma-separated; default all)
         --conversion    With --rebuild: only this conversion (repeatable)
 

@@ -34,6 +34,7 @@ defmodule PhxMediaLibrary.Doctor do
 
   - `:checked`: media items checked
   - `:images`: of those, images (what `:rebuild` acts on)
+  - `:videos`: of those, videos (what `rebuild: [:videos]` acts on)
   - `:counts`: media items per issue kind
   - `:examples`: up to five per kind, `%{id, mediable_type, collection_name, file_name, detail}`
   - `:orphans`: media of deleted parent records, per type (`nil` when not checked)
@@ -44,6 +45,7 @@ defmodule PhxMediaLibrary.Doctor do
   @type report :: %{
           checked: non_neg_integer(),
           images: non_neg_integer(),
+          videos: non_neg_integer(),
           counts: %{kind() => pos_integer()},
           examples: %{kind() => [map()]},
           orphans: %{String.t() => [term()]} | nil,
@@ -69,7 +71,8 @@ defmodule PhxMediaLibrary.Doctor do
   ]
 
   # Metadata first: placeholders are compared with its dimensions.
-  @rebuild_targets [:metadata, :webp, :avif, :conversions, :responsive, :placeholders]
+  @image_targets [:metadata, :webp, :avif, :conversions, :responsive, :placeholders]
+  @rebuild_targets @image_targets ++ [:videos]
 
   @examples 5
 
@@ -103,7 +106,7 @@ defmodule PhxMediaLibrary.Doctor do
       files =
         if Keyword.get(opts, :files, true),
           do: check_files(query, opts),
-          else: %{checked: 0, images: 0, counts: %{}, examples: %{}}
+          else: %{checked: 0, images: 0, videos: 0, counts: %{}, examples: %{}}
 
       {orphans, unknown} =
         if Keyword.get(opts, :orphans, not single?), do: check_orphans(), else: {nil, []}
@@ -142,7 +145,9 @@ defmodule PhxMediaLibrary.Doctor do
   - `:repairs`: issue kinds to repair, e.g. `[:missing_conversions, :missing_placeholder]`
   - `:rebuild`: derivatives to regenerate for every image: `:webp`, `:avif`,
     `:conversions`, `:responsive`, `:placeholders`; and `:metadata`, to
-    extract again what was extracted before
+    extract again what was extracted before. `:videos` does that for videos:
+    it needs FFmpeg, and reads each file whole into memory on storage without
+    local files (S3)
   - `:conversions`: with `:rebuild` of `:conversions`, only these names
   - the filters and batching options of `check/1`
 
@@ -497,12 +502,14 @@ defmodule PhxMediaLibrary.Doctor do
   defp check_files(query, opts) do
     query
     |> batches(opts)
-    |> Enum.reduce(%{checked: 0, images: 0, counts: %{}, examples: %{}}, fn media, acc ->
+    |> Enum.reduce(%{checked: 0, images: 0, videos: 0, counts: %{}, examples: %{}}, fn media,
+                                                                                       acc ->
       issues = Health.check(media, deep: opts[:deep] == true)
 
       acc
       |> Map.update!(:checked, &(&1 + 1))
       |> Map.update!(:images, &if(image?(media), do: &1 + 1, else: &1))
+      |> Map.update!(:videos, &if(video?(media), do: &1 + 1, else: &1))
       |> add_issues(media, issues)
     end)
     |> Map.update!(:examples, fn examples ->
@@ -575,12 +582,15 @@ defmodule PhxMediaLibrary.Doctor do
   defp rebuild_steps(_media, [], _opts), do: []
 
   defp rebuild_steps(media, rebuild, opts) do
-    if PhxMediaLibrary.DocumentRenderer.image_source?(media.mime_type) do
-      conversions = Keyword.get(opts, :conversions, [])
-      for what <- @rebuild_targets, what in rebuild, do: {:rebuild, what, conversions}
-    else
-      []
-    end
+    targets =
+      cond do
+        PhxMediaLibrary.DocumentRenderer.image_source?(media.mime_type) -> @image_targets
+        video?(media) -> [:videos]
+        true -> []
+      end
+
+    conversions = Keyword.get(opts, :conversions, [])
+    for what <- targets, what in rebuild, do: {:rebuild, what, conversions}
   end
 
   defp run_steps(media, steps, totals) do
@@ -616,7 +626,13 @@ defmodule PhxMediaLibrary.Doctor do
   defp run_step(%{metadata: %{"extracted_at" => _}} = media, {:rebuild, :metadata, _}),
     do: continue(media, Pipeline.metadata(media))
 
-  defp run_step(media, {:rebuild, :metadata, _}), do: {:ok, media}
+  defp run_step(%{metadata: %{"extracted_at" => _}} = media, {:rebuild, :videos, _}) do
+    if Config.video_processor().available?(),
+      do: continue(media, Pipeline.metadata(media)),
+      else: {:error, :ffmpeg_not_available}
+  end
+
+  defp run_step(media, {:rebuild, what, _}) when what in [:metadata, :videos], do: {:ok, media}
 
   defp run_step(media, {:rebuild, :webp, _}), do: continue(media, Pipeline.webp(media))
   defp run_step(media, {:rebuild, :avif, _}), do: continue(media, Pipeline.avif(media))
@@ -638,4 +654,5 @@ defmodule PhxMediaLibrary.Doctor do
   defp kind(kind), do: kind
 
   defp image?(media), do: String.starts_with?(media.mime_type || "", "image/")
+  defp video?(media), do: String.starts_with?(media.mime_type || "", "video/")
 end

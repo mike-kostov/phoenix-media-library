@@ -85,6 +85,29 @@ defmodule PhxMediaLibrary.FFmpegTest do
                "-show_streams -show_format /videos/clip.mp4"
     end
 
+    # Phones store a portrait video lying down, with a rotation: as side data,
+    # before FFmpeg 5 also as a tag.
+    for {rotation, size} <- [
+          {~s("side_data_list": [{"rotation": -90}]), {720, 1280}},
+          {~s("side_data_list": [{"side_data_type": "Other"}, {"rotation": 90}]), {720, 1280}},
+          {~s("tags": {"rotate": "270"}), {720, 1280}},
+          {~s("side_data_list": [{"rotation": -180}]), {1280, 720}},
+          {~s("side_data_list": [{"rotation": 0}], "tags": {"language": "und"}), {1280, 720}}
+        ] do
+      test "the size is as shown with #{rotation}", %{dir: dir} do
+        json =
+          String.replace(@probe_json, ~s("width": 1280), ~s(#{unquote(rotation)}, "width": 1280))
+
+        stub(dir, "ffprobe", fixture(dir, "probe.json", json))
+        on_path(dir)
+
+        assert {:ok, %{"width" => width, "height" => height}} =
+                 FFmpeg.extract_metadata("clip.mp4")
+
+        assert {width, height} == unquote(Macro.escape(size))
+      end
+    end
+
     test "falls back to the stream's duration; skips what's missing", %{dir: dir} do
       json =
         ~s({"format": {}, "streams": [{"codec_type": "video", "duration": "3", "r_frame_rate": "0/0"}]})
@@ -176,6 +199,22 @@ defmodule PhxMediaLibrary.FFmpegTest do
                FFmpeg.extract_metadata(clip)
 
       assert {:ok, <<0xFF, 0xD8, _::binary>>} = FFmpeg.extract_poster(clip, 0.5)
+    end
+
+    test "a portrait clip stored lying down has its poster's size", context do
+      %{dir: dir, real_path: path} = context
+      System.put_env("PATH", path)
+      [clip, turned] = for name <- ["clip.mp4", "turned.mp4"], do: Path.join(dir, name)
+
+      for args <- [
+            ~w(-f lavfi -i testsrc=size=320x240:rate=25 -t 1 -pix_fmt yuv420p #{clip}),
+            ~w(-display_rotation 90 -i #{clip} -c copy #{turned})
+          ],
+          do: {_, 0} = System.cmd("ffmpeg", ["-v", "quiet" | args])
+
+      assert {:ok, %{"width" => 240, "height" => 320}} = FFmpeg.extract_metadata(turned)
+      assert {:ok, poster} = FFmpeg.extract_poster(turned, 0.5)
+      assert {240, 320, _bands} = poster |> Image.from_binary!() |> Image.shape()
     end
   end
 end
