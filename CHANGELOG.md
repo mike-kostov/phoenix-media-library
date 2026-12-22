@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Uploads and background jobs on S3 download less. An upload no longer
+  fetches the original it has just stored to make its responsive variants,
+  and a job fetches the original once instead of also fetching back every
+  conversion it has just stored. With `keep_original: false` the job runs
+  during the upload, so that upload still fetches the original once. The
+  files made are the same.
+
 ### Fixed
 - Custom properties can no longer set `avif`, which names the media's AVIF
   file: `update_custom_properties/2` accepted it, and deleting the media then
