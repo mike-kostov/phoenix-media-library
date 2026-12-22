@@ -20,8 +20,8 @@ defmodule PhxMediaLibrary.MetadataExtractor do
 
   ### Video
 
-  - `"width"`: video width in pixels
-  - `"height"`: video height in pixels
+  - `"width"`: video width in pixels, as shown (rotation applied)
+  - `"height"`: video height in pixels, as shown
   - `"duration"`: duration in seconds (float)
   - `"format"`: container format (e.g. `"mp4"`, `"webm"`)
 

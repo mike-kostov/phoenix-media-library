@@ -58,7 +58,7 @@ defmodule PhxMediaLibrary.VideoProcessor do
   Returns `{:ok, metadata}` where `metadata` is a map that may include:
 
     * `"duration"`: total duration in seconds (float)
-    * `"width"` / `"height"`: video stream dimensions (integer)
+    * `"width"` / `"height"`: size in pixels as shown, after any rotation (integer)
     * `"codec"`: video codec name, e.g. `"h264"` (string)
     * `"fps"`: frames per second (float)
     * `"audio_codec"`: audio codec name, e.g. `"aac"` (string, optional)

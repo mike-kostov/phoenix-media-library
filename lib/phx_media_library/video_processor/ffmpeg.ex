@@ -14,7 +14,8 @@ defmodule PhxMediaLibrary.VideoProcessor.FFmpeg do
   and parses the JSON output to produce:
 
     * `"duration"`: total duration in seconds (float)
-    * `"width"` / `"height"`: video stream dimensions (integer)
+    * `"width"` / `"height"`: size in pixels as shown, after the rotation
+      phones record for portrait videos (integer)
     * `"codec"`: video codec name, e.g. `"h264"` or `"vp9"` (string)
     * `"fps"`: frames per second derived from `r_frame_rate`, e.g. `30.0` (float)
     * `"audio_codec"`: first audio stream codec, e.g. `"aac"` (string, optional)
@@ -170,11 +171,25 @@ defmodule PhxMediaLibrary.VideoProcessor.FFmpeg do
   defp put_video_fields(meta, nil), do: meta
 
   defp put_video_fields(meta, stream) do
+    {width, height} = shown_dimensions(stream)
+
     meta
-    |> maybe_put("width", Map.get(stream, "width"))
-    |> maybe_put("height", Map.get(stream, "height"))
+    |> maybe_put("width", width)
+    |> maybe_put("height", height)
     |> maybe_put("codec", Map.get(stream, "codec_name"))
     |> maybe_put("fps", parse_frame_rate(Map.get(stream, "r_frame_rate")))
+  end
+
+  # A quarter turn swaps the stored sides. FFmpeg gives the rotation as side
+  # data, before version 5 also as a tag.
+  defp shown_dimensions(stream) do
+    side_data = Map.get(stream, "side_data_list", [])
+    rotations = Enum.map(side_data, & &1["rotation"]) ++ [get_in(stream, ["tags", "rotate"])]
+    rotation = Enum.find_value(rotations, 0, &parse_float/1)
+
+    if rem(round(rotation), 180) in [90, -90],
+      do: {stream["height"], stream["width"]},
+      else: {stream["width"], stream["height"]}
   end
 
   defp put_audio_fields(meta, nil), do: meta
