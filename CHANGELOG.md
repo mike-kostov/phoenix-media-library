@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Uploads inside your own `Repo.transaction/2` get their conversions and
+  placeholders with the default `Task` processor. The task looked for the
+  media before the commit made it visible, found nothing and stopped, and the
+  media stayed `:queued`. It now waits for the commit, up to a minute, and
+  logs a warning if none comes.
+
 ## [0.10.1] - 2026-11-07
 
 Upgrading from 0.10.0: if your app uses `image`, update both together with
