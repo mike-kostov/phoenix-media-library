@@ -70,7 +70,37 @@ defmodule PhxMediaLibrary.Storage.Disk do
     :ok
   end
 
-  defp write(full_path, binary) when is_binary(binary), do: File.write(full_path, binary)
+  # A file that is replaced is there in full at any moment: the new one is
+  # written beside it, then takes its name. Not a link, which would stop being
+  # one.
+  defp write(full_path, binary) when is_binary(binary) do
+    case File.lstat(full_path) do
+      {:ok, %File.Stat{type: :regular, mode: mode}} -> replace(full_path, binary, mode)
+      _ -> File.write(full_path, binary)
+    end
+  end
+
+  defp replace(full_path, binary, mode) do
+    name = ".phx_media_" <> Base.url_encode64(:crypto.strong_rand_bytes(9), padding: false)
+    new = full_path |> Path.dirname() |> Path.join(name)
+
+    # Its permissions first, so nobody else can read it meanwhile.
+    with :ok <- File.touch(new),
+         :ok <- File.chmod(new, Bitwise.band(mode, 0o7777)),
+         :ok <- File.write(new, binary),
+         :ok <- File.rename(new, full_path) do
+      :ok
+    else
+      # The folder takes no new files, but this one can be written.
+      {:error, reason} when reason in [:eacces, :eperm] ->
+        File.rm(new)
+        File.write(full_path, binary)
+
+      error ->
+        File.rm(new)
+        error
+    end
+  end
 
   @impl true
   def get(path, opts \\ []) do
