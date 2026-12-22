@@ -20,6 +20,7 @@ defmodule PhxMediaLibrary.MediaAdder do
     DocumentRenderer,
     Downloader,
     FileName,
+    LocalSource,
     Media,
     MetadataExtractor,
     MimeDetector,
@@ -178,6 +179,33 @@ defmodule PhxMediaLibrary.MediaAdder do
   end
 
   @doc false
+  # For complete_external_upload/4: what an upload does with the whole file
+  # before storing it, for one already stored. Only images are fetched; the
+  # other files sent straight to storage are often too large to.
+  # `{:refused, reason}` is the file's fault, `{:error, reason}` the storage's.
+  @spec inspect_stored(Ecto.Schema.t(), atom(), map(), atom(), String.t()) ::
+          {:ok, map()} | {:refused, term()} | {:error, term()}
+  def inspect_stored(
+        model,
+        collection_name,
+        %{mime_type: "image/" <> _} = info,
+        disk,
+        storage_path
+      ) do
+    LocalSource.with_stored_path(%Media{disk: to_string(disk)}, storage_path, fn path ->
+      adder = new(model, path)
+      info = Map.put(info, :path, path)
+
+      case validate_image_size(adder, collection_name, info) do
+        :ok -> maybe_extract_metadata(adder, info)
+        {:error, reason} -> {:refused, reason}
+      end
+    end)
+  end
+
+  def inspect_stored(_model, _collection_name, _info, _disk, _path), do: {:ok, %{}}
+
+  @doc false
   # For PhxMediaLibrary.import_media/2: the source checked like an upload
   # and its original stored, as a record not yet inserted. The derivatives
   # are left to the background job (enqueue_background/2).
@@ -190,7 +218,14 @@ defmodule PhxMediaLibrary.MediaAdder do
              :ok <- validate_file(adder.model, collection_name, file_info, header),
              :ok <- validate_image_size(adder, collection_name, file_info),
              {:ok, metadata} <- maybe_extract_metadata(adder, file_info),
-             do: store(adder, collection_name, file_info, metadata, opts)
+             do:
+               store(
+                 adder,
+                 collection_name,
+                 file_info,
+                 metadata,
+                 Keyword.put(opts, :derive_in_job, true)
+               )
       after
         if file_info.temp, do: File.rm(file_info.path)
       end
@@ -198,16 +233,14 @@ defmodule PhxMediaLibrary.MediaAdder do
   end
 
   @doc false
-  # The background job of an inserted record, if it has work.
+  # The background job of an inserted record, if it has work (job_for_stored?/3).
   @spec enqueue_background(Ecto.Schema.t(), Media.t()) :: :ok | {:error, term()}
   def enqueue_background(model, %Media{} = media) do
-    adder = %__MODULE__{model: model}
-
-    if background_work?(adder, media.mime_type, media.collection_name),
+    if job_for_stored?(model, media.mime_type, media.collection_name),
       do:
         Config.async_processor().process_async(
           media,
-          conversions(adder, media.mime_type, media.collection_name)
+          conversions(model, media.mime_type, media.collection_name)
         ),
       else: :ok
   end
@@ -554,6 +587,7 @@ defmodule PhxMediaLibrary.MediaAdder do
       })
 
     now = DateTime.truncate(DateTime.utc_now(), :second)
+    work? = if opts[:derive_in_job], do: &job_for_stored?/3, else: &background_work?/3
 
     attrs = %{
       uuid: uuid,
@@ -571,7 +605,7 @@ defmodule PhxMediaLibrary.MediaAdder do
       metadata: Map.put(metadata, "original_file_name", file_info.filename),
       # Done at once when no background job will run (spec 02, F6).
       processing_finished_at:
-        if(!background_work?(adder, file_info.mime_type, collection_name), do: now),
+        if(!work?.(adder.model, file_info.mime_type, collection_name), do: now),
       mediable_type: mediable_type,
       mediable_id: adder.model.id,
       # Imports give positions per batch instead (PhxMediaLibrary.Import).
@@ -785,8 +819,8 @@ defmodule PhxMediaLibrary.MediaAdder do
   # can be retried. Otherwise the job stays async and the original is
   # retained.
   defp process_conversions_and_finalize_webp(adder, media, collection_name) do
-    conversions = conversions(adder, media.mime_type, collection_name)
-    background? = background_work?(adder, media.mime_type, collection_name)
+    conversions = conversions(adder.model, media.mime_type, collection_name)
+    background? = background_work?(adder.model, media.mime_type, collection_name)
 
     drop_original? =
       Pipeline.webp_served?(media) and
@@ -812,17 +846,26 @@ defmodule PhxMediaLibrary.MediaAdder do
 
   # Only images (and PDFs with a renderer) are converted; a job for
   # anything else would fail.
-  defp conversions(adder, mime_type, collection_name) do
+  defp conversions(model, mime_type, collection_name) do
     if DocumentRenderer.image_source?(mime_type),
-      do: Model.conversions(adder.model, collection_name),
+      do: Model.conversions(model, collection_name),
       else: []
   end
 
   # A job runs for conversions or placeholders.
-  defp background_work?(adder, mime_type, collection_name) do
-    conversions(adder, mime_type, collection_name) != [] or
+  defp background_work?(model, mime_type, collection_name) do
+    conversions(model, mime_type, collection_name) != [] or
       (DocumentRenderer.image_source?(mime_type) and
-         Model.placeholder(adder.model, collection_name) != false)
+         Model.placeholder(model, collection_name) != false)
+  end
+
+  @doc false
+  # The same for an original stored without the copies an upload makes of it
+  # (imports, direct uploads): the job makes those too.
+  @spec job_for_stored?(Ecto.Schema.t(), String.t(), atom() | String.t()) :: boolean()
+  def job_for_stored?(model, mime_type, collection_name) do
+    background_work?(model, mime_type, collection_name) or
+      Pipeline.copies_original?(model, mime_type, collection_name)
   end
 
   # file_name keeps naming the (now absent) source; URL helpers serve the WebP.

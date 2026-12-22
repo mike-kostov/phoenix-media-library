@@ -1061,6 +1061,12 @@ defmodule PhxMediaLibrary do
   is deleted and the call returns `{:error, reason}`; a missing object
   returns `{:error, :not_found}`.
 
+  An image is also read once in full, to check its dimensions against the
+  collection's limits and extract its metadata; set `max_size` to bound that
+  read. If the storage fails, the object is kept and the call can be
+  repeated. Its WebP, AVIF, variants, conversions and placeholder are made by
+  the background job.
+
   ## Required options
 
   - `:filename`: the name the user uploaded (kept for display)
@@ -1097,19 +1103,13 @@ defmodule PhxMediaLibrary do
         result =
           with :ok <- Media.check_new_properties(Keyword.get(opts, :custom_properties, %{})),
                {:ok, file_info, header} <- stored_file(storage, storage_path, filename),
-               :ok <-
-                 validate_or_delete(
-                   model,
-                   collection_name,
-                   file_info,
-                   header,
-                   storage,
-                   storage_path
-                 ),
+               {:ok, metadata} <-
+                 check_or_delete(model, collection_name, file_info, header, disk, storage_path),
+               file_info = Map.put(file_info, :metadata, metadata),
                attrs = external_attrs(model, collection_name, storage_path, disk, file_info, opts),
                {:ok, media} <- insert_media(attrs) do
             Model.enforce_collection_limits(model, collection_name, media)
-            maybe_process_conversions(model, media, collection_name)
+            MediaAdder.enqueue_background(model, media)
             {:ok, media}
           end
 
@@ -1141,11 +1141,19 @@ defmodule PhxMediaLibrary do
     end
   end
 
-  defp validate_or_delete(model, collection_name, file_info, header, storage, storage_path) do
-    with {:error, _} = error <-
-           MediaAdder.validate_file(model, collection_name, file_info, header) do
-      StorageWrapper.delete(storage, storage_path)
-      error
+  # Checks the object as an upload is checked, and returns its metadata. A
+  # refused object is deleted; one the storage failed to read is kept, so the
+  # call can be repeated.
+  defp check_or_delete(model, collection_name, file_info, header, disk, storage_path) do
+    checked =
+      case MediaAdder.validate_file(model, collection_name, file_info, header) do
+        :ok -> MediaAdder.inspect_stored(model, collection_name, file_info, disk, storage_path)
+        {:error, reason} -> {:refused, reason}
+      end
+
+    with {:refused, reason} <- checked do
+      disk |> Config.storage_adapter() |> StorageWrapper.delete(storage_path)
+      {:error, reason}
     end
   end
 
@@ -1162,7 +1170,11 @@ defmodule PhxMediaLibrary do
       disk: to_string(disk),
       size: file_info.size,
       custom_properties: Keyword.get(opts, :custom_properties, %{}),
-      metadata: %{"original_file_name" => file_info.filename},
+      metadata: Map.put(file_info.metadata, "original_file_name", file_info.filename),
+      processing_finished_at:
+        if(!MediaAdder.job_for_stored?(model, file_info.mime_type, collection_name),
+          do: DateTime.truncate(DateTime.utc_now(), :second)
+        ),
       mediable_type: Model.mediable_type(model),
       mediable_id: model.id,
       order_column: Model.next_order(model, collection_name),
@@ -1234,13 +1246,5 @@ defmodule PhxMediaLibrary do
     %Media{}
     |> Media.changeset(attrs)
     |> Config.repo().insert()
-  end
-
-  defp maybe_process_conversions(model, media, collection_name) do
-    conversions = Model.conversions(model, collection_name)
-
-    if conversions != [] do
-      Config.async_processor().process_async(media, conversions)
-    end
   end
 end
