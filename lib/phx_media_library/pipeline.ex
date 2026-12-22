@@ -892,7 +892,7 @@ defmodule PhxMediaLibrary.Pipeline do
     moves = path_moves(media, renamed)
     storage = Config.storage_adapter(media.disk)
 
-    with :ok <- copy_files(storage, moves),
+    with :ok <- copy_files(storage, moves, media),
          {:ok, updated} <-
            update(media,
              file_name: new_name,
@@ -963,11 +963,15 @@ defmodule PhxMediaLibrary.Pipeline do
     end
   end
 
-  defp copy_files(storage, moves) do
+  defp copy_files(storage, moves, media) do
+    original = PathGenerator.relative_path(media, nil)
+
     Enum.reduce_while(moves, :ok, fn {old, new}, :ok ->
+      type = if old == original, do: [content_type: media.mime_type], else: []
+
       with true <- StorageWrapper.exists?(storage, old),
            {:ok, content} <- StorageWrapper.get(storage, old),
-           :ok <- StorageWrapper.put(storage, new, content) do
+           :ok <- StorageWrapper.put(storage, new, content, type) do
         {:cont, :ok}
       else
         false -> {:cont, :ok}

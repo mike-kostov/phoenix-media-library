@@ -52,9 +52,10 @@ defmodule PhxMediaLibrary.Storage do
         ]
 
   @doc """
-  Store content at the given path. `opts` are the disk's options, with a
-  `:content_type` when a file that was uploaded straight to storage is
-  replaced.
+  Store content at the given path. `opts` are the disk's options, with the
+  original's `:content_type`. The files made from it come without one; an
+  adapter that needs a type can take it from the path, as `MIME.from_path/1`
+  does.
   """
   @callback put(path(), content(), opts()) :: :ok | {:error, term()}
 

@@ -85,6 +85,16 @@ if Code.ensure_loaded?(ExAws.S3) do
       e.g. `"public, max-age=31536000, immutable"` for files served through
       a CDN with `cache_bust: true` URLs (default: none)
 
+    ## Content types
+
+    Files are stored with their content type, so browsers and CDNs know what
+    they are. Images, videos, audio and PDFs open in the
+    browser. Everything else, SVG and HTML included, is stored with
+    `Content-Disposition: attachment`: opened by its URL it is downloaded, so
+    a script in it never runs on the bucket's domain. An `<img>` still shows
+    an SVG. This holds for the files the library stores. A file that is sent
+    straight to the bucket (`PhxMediaLibrary.presigned_upload/3`) has the type
+    it was signed with, and no `Content-Disposition`.
     """
 
     @behaviour PhxMediaLibrary.Storage
@@ -164,7 +174,9 @@ if Code.ensure_loaded?(ExAws.S3) do
       bucket = Keyword.fetch!(opts, :bucket)
       # No ACL unless the disk sets one: AWS buckets with default settings
       # reject most ACLs, and R2 doesn't support them (ADR-025).
-      upload_opts = Keyword.take(opts, [:acl, :cache_control, :content_type])
+      upload_opts =
+        Keyword.take(opts, [:acl, :cache_control]) ++
+          type_opts(opts[:content_type] || MIME.from_path(path))
 
       result =
         case content do
@@ -195,6 +207,20 @@ if Code.ensure_loaded?(ExAws.S3) do
         {:error, _} = error -> error
       end
     end
+
+    # Without a type, S3 calls it unknown data, and an SVG isn't shown.
+    defp type_opts(type) do
+      if type |> String.downcase() |> opens_in_browser?(),
+        do: [content_type: type],
+        else: [content_type: type, content_disposition: "attachment"]
+    end
+
+    # SVG and other XML can have scripts, like HTML.
+    defp opens_in_browser?("application/pdf" <> _), do: true
+
+    defp opens_in_browser?(type),
+      do:
+        String.starts_with?(type, ~w(image/ video/ audio/)) and not String.contains?(type, "xml")
 
     @impl true
     def get(path, opts \\ []) do
