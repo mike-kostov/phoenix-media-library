@@ -7,7 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Uploads and background jobs on S3 download less. An upload no longer
+  fetches the original it has just stored to make its responsive variants,
+  and a job fetches the original once instead of also fetching back every
+  conversion it has just stored. With `keep_original: false` the job runs
+  during the upload, so that upload still fetches the original once. The
+  files made are the same.
+
 ### Fixed
+- Custom properties can no longer set `avif`, which names the media's AVIF
+  file: `update_custom_properties/2` accepted it, and deleting the media then
+  deleted whatever file it named. `with_custom_properties/2`,
+  `import_media/2` and `complete_external_upload/4` accepted `avif`, `webp`,
+  `webp_width` and `webp_height`. All are now refused with the reason
+  `{:reserved_properties, keys}`; for `with_custom_properties/2`,
+  `to_collection/3` returns it.
+- Images uploaded straight to storage are checked against the collection's
+  `max_pixels` and dimension limits, and get their metadata.
+  `complete_external_upload/4` skipped both. It now reads each image once in
+  full; other files are still not downloaded.
+- Direct uploads and imports into a collection without conversions get their
+  WebP, AVIF, variants, placeholder and BlurHash. A direct upload got no
+  background job there, and an import none when placeholders were off. A
+  direct upload with nothing to make is `:done` at once instead of staying
+  `:queued`. If the job can't read the original and has more than a
+  placeholder to make, it fails and can be retried, instead of ending as
+  `:done` without them.
 - `clear_collection/2` and `clear_media/1` no longer leave files in storage
   when the record has media preloaded. They deleted every row but only the
   files of the preloaded media, so files uploaded after the preload, or left

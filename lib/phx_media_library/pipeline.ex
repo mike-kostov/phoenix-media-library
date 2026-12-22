@@ -145,6 +145,28 @@ defmodule PhxMediaLibrary.Pipeline do
     end
   end
 
+  @doc false
+  # Whether webp/2, avif/2, responsive/2 or blurhash/2 makes anything from an
+  # original of this type. AVIF the processor can't write doesn't count, and
+  # is logged as avif/2 does.
+  @spec copies_original?(Model.target(), String.t() | nil, atom() | String.t()) :: boolean()
+  def copies_original?(target, mime_type, collection_name) do
+    on? = &(Keyword.get(&1, :enabled, false) == true)
+
+    String.starts_with?(mime_type || "", "image/") and
+      PhxMediaLibrary.ImageProcessor.available?() and
+      ((Webp.convertible?(mime_type) and on?.(Model.webp_settings(target, collection_name))) or
+         (Avif.convertible?(mime_type) and avif_on?(target, collection_name)) or
+         Model.responsive?(target, collection_name) or
+         Config.blurhash_enabled?())
+  end
+
+  defp avif_on?(target, collection_name) do
+    on? = Keyword.get(Model.avif_settings(target, collection_name), :enabled, false) == true
+    if on? and not Avif.supported?(), do: Avif.log_unsupported_once()
+    on? and Avif.supported?()
+  end
+
   @doc """
   Make the placeholder images show while they load, as the collection's
   `placeholder:` says: `:blur` (a 32px WebP without metadata, or the
@@ -162,6 +184,8 @@ defmodule PhxMediaLibrary.Pipeline do
     * `:of`: the original (`nil`) and/or conversion names; default the
       original and every generated conversion
     * `:source`: a local copy of the original, to avoid fetching it
+    * `:images`: local images to read instead of the stored files, by
+      conversion name (a string), or `nil` for the original
     * `:model`: the model, when the media's type isn't registered
 
   ## Examples
@@ -208,13 +232,19 @@ defmodule PhxMediaLibrary.Pipeline do
 
   defp logged(result, _media), do: result
 
-  defp make_placeholder(media, nil, kind, opts) do
-    with_source(media, opts, &placeholder_from(&1, kind, nil))
+  defp make_placeholder(media, source, kind, opts) do
+    # Conversions are compared with the original's shape; it isn't.
+    fun = &placeholder_from(&1, kind, source && media)
+
+    case local_image(opts, source) do
+      nil when is_nil(source) -> with_source(media, opts, fun)
+      nil -> LocalSource.with_path(media, source, fun)
+      path -> fun.(path)
+    end
   end
 
-  defp make_placeholder(media, conversion, kind, _opts) do
-    LocalSource.with_path(media, conversion, &placeholder_from(&1, kind, media))
-  end
+  defp local_image(opts, source),
+    do: opts |> Keyword.get(:images, %{}) |> Map.get(source && to_string(source))
 
   # `media` is given for conversions: same-shape ones are skipped.
   defp placeholder_from(path, kind, media) do
@@ -339,6 +369,9 @@ defmodule PhxMediaLibrary.Pipeline do
     * `:requested`: `true` when the caller asked for responsive images
       explicitly (`with_responsive_images/1`), even if the collection
       doesn't opt in.
+    * `:source`: a local copy of the original, to avoid fetching it
+    * `:images`: local images to read instead of the stored files, by
+      conversion name (a string)
 
   ## Examples
 
@@ -361,7 +394,7 @@ defmodule PhxMediaLibrary.Pipeline do
       sources ->
         widths = Model.responsive_settings(target, media.collection_name)[:widths]
 
-        with {:ok, data} <- generate_variants(media, sources, widths) do
+        with {:ok, data} <- generate_variants(media, sources, widths, opts) do
           update(
             media,
             [responsive_images: merge_responsive(media.responsive_images || %{}, data)],
@@ -392,11 +425,14 @@ defmodule PhxMediaLibrary.Pipeline do
 
   # Conversions see the original's data generated before them, so they can
   # reuse its variants (ADR-024).
-  defp generate_variants(media, sources, widths) do
+  defp generate_variants(media, sources, widths, opts) do
     Enum.reduce_while(sources, {:ok, %{}}, fn source, {:ok, acc} ->
       media_so_far = %{media | responsive_images: Map.merge(media.responsive_images || %{}, acc)}
 
-      case {source, ResponsiveImages.generate(media_so_far, source, widths: widths)} do
+      local = if source, do: local_image(opts, source), else: opts[:source]
+
+      case {source,
+            ResponsiveImages.generate(media_so_far, source, widths: widths, source: local)} do
         {_, {:ok, data}} -> {:cont, {:ok, Map.merge(acc, data)}}
         {nil, {:error, _} = error} -> {:halt, error}
         {_conversion, {:error, _}} -> {:cont, {:ok, acc}}
