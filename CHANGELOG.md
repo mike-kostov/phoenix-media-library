@@ -15,6 +15,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `webp_width` and `webp_height`. All are now refused with the reason
   `{:reserved_properties, keys}`; for `with_custom_properties/2`,
   `to_collection/3` returns it.
+- Images uploaded straight to storage are checked against the collection's
+  `max_pixels` and dimension limits, and get their metadata.
+  `complete_external_upload/4` skipped both. It now reads each image once in
+  full; other files are still not downloaded.
+- Direct uploads and imports into a collection without conversions get their
+  WebP, AVIF, variants, placeholder and BlurHash. A direct upload got no
+  background job there, and an import none when placeholders were off. A
+  direct upload with nothing to make is `:done` at once instead of staying
+  `:queued`. If the job can't read the original and has more than a
+  placeholder to make, it fails and can be retried, instead of ending as
+  `:done` without them.
 
 ## [0.10.1] - 2026-11-07
 

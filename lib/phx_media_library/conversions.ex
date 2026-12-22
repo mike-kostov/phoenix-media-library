@@ -85,13 +85,18 @@ defmodule PhxMediaLibrary.Conversions do
     end
   end
 
-  # Without conversions there is nothing to retry for: log it and finish.
+  # With only a placeholder to make there is nothing to retry for: log it and
+  # finish.
   defp unreadable(media, [], reason) do
-    Logger.warning(
-      "[PhxMediaLibrary] placeholder failed for media #{inspect(media.id)}: #{inspect(reason)}"
-    )
+    if copies_missing?(media) do
+      {[], {:error, reason}}
+    else
+      Logger.warning(
+        "[PhxMediaLibrary] placeholder failed for media #{inspect(media.id)}: #{inspect(reason)}"
+      )
 
-    {[], :ok}
+      {[], :ok}
+    end
   end
 
   defp unreadable(_media, _conversions, reason), do: {[], {:error, reason}}
@@ -127,6 +132,17 @@ defmodule PhxMediaLibrary.Conversions do
       is_binary((media.responsive_images || %{})["blurhash"]),
       &Pipeline.blurhash(&1, steps)
     )
+  end
+
+  # Whether derive_original/2 has yet to make any of them: an import or direct
+  # upload, whose WebP, AVIF and variants only this job makes.
+  defp copies_missing?(media) do
+    props = media.custom_properties || %{}
+
+    Pipeline.copies_original?(media, media.mime_type, media.collection_name) and
+      not is_binary(props["webp"]) and not is_binary(props["avif"]) and
+      ResponsiveImages.formats(media, nil) == [] and
+      not is_binary((media.responsive_images || %{})["blurhash"])
   end
 
   defp derive_unless(media, true, _step), do: media

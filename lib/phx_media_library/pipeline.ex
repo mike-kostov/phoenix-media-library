@@ -145,6 +145,28 @@ defmodule PhxMediaLibrary.Pipeline do
     end
   end
 
+  @doc false
+  # Whether webp/2, avif/2, responsive/2 or blurhash/2 makes anything from an
+  # original of this type. AVIF the processor can't write doesn't count, and
+  # is logged as avif/2 does.
+  @spec copies_original?(Model.target(), String.t() | nil, atom() | String.t()) :: boolean()
+  def copies_original?(target, mime_type, collection_name) do
+    on? = &(Keyword.get(&1, :enabled, false) == true)
+
+    String.starts_with?(mime_type || "", "image/") and
+      PhxMediaLibrary.ImageProcessor.available?() and
+      ((Webp.convertible?(mime_type) and on?.(Model.webp_settings(target, collection_name))) or
+         (Avif.convertible?(mime_type) and avif_on?(target, collection_name)) or
+         Model.responsive?(target, collection_name) or
+         Config.blurhash_enabled?())
+  end
+
+  defp avif_on?(target, collection_name) do
+    on? = Keyword.get(Model.avif_settings(target, collection_name), :enabled, false) == true
+    if on? and not Avif.supported?(), do: Avif.log_unsupported_once()
+    on? and Avif.supported?()
+  end
+
   @doc """
   Make the placeholder images show while they load, as the collection's
   `placeholder:` says: `:blur` (a 32px WebP without metadata, or the
