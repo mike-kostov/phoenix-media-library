@@ -23,8 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   WebP, AVIF, variants, placeholder and BlurHash. A direct upload got no
   background job there, and an import none when placeholders were off. A
   direct upload with nothing to make is `:done` at once instead of staying
-  `:queued`. If the job can't read the original, it fails and can be retried,
-  instead of ending as `:done` without them.
+  `:queued`. If the job can't read the original and has more than a
+  placeholder to make, it fails and can be retried, instead of ending as
+  `:done` without them.
 
 ## [0.10.1] - 2026-11-07
 

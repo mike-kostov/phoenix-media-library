@@ -3,6 +3,7 @@ defmodule PhxMediaLibrary.DirectUploadImageTest do
   # checks, metadata, and a background job for the files made from them.
   use PhxMediaLibrary.DataCase, async: false
 
+  import ExUnit.CaptureLog
   import PhxMediaLibrary.Fixtures
 
   alias PhxMediaLibrary.{
@@ -31,6 +32,7 @@ defmodule PhxMediaLibrary.DirectUploadImageTest do
         collection(:placeholders, placeholder: :color),
         collection(:webp, webp: true, placeholder: false),
         collection(:avif, avif: true, placeholder: false),
+        collection(:avif_and_placeholder, avif: true, placeholder: :color),
         collection(:variants, responsive: [widths: [40]], placeholder: false),
         collection(:plain, placeholder: false)
       ]
@@ -58,7 +60,7 @@ defmodule PhxMediaLibrary.DirectUploadImageTest do
 
   setup do
     previous =
-      for key <- [:model_registry, :disks, :async_processor, :responsive_images],
+      for key <- [:model_registry, :disks, :async_processor, :responsive_images, :image_processor],
           do: {key, Application.fetch_env(:phx_media_library, key)}
 
     Application.put_env(:phx_media_library, :model_registry, %{"direct_upload_albums" => Album})
@@ -167,6 +169,30 @@ defmodule PhxMediaLibrary.DirectUploadImageTest do
     test "the BlurHash", %{album: album, png: png} do
       Application.put_env(:phx_media_library, :responsive_images, blurhash: true)
       assert is_binary(completed(album, :plain, png).responsive_images["blurhash"])
+    end
+  end
+
+  describe "AVIF the image processor can't write" do
+    setup do
+      processor = PhxMediaLibrary.NoAvifImageProcessor
+      Application.put_env(:phx_media_library, :image_processor, processor)
+      :persistent_term.erase({PhxMediaLibrary.Avif, :unsupported_logged})
+      record_jobs()
+    end
+
+    test "is no work for a job, and is logged", %{album: album, png: png} do
+      key = stored(album, png, "photo.png")
+      log = capture_log(fn -> send(self(), complete(album, :avif, key)) end)
+
+      assert_received {:ok, media}
+      assert Media.processing_status(media) == :done
+      assert log =~ "can't write AVIF"
+    end
+
+    test "doesn't fail a job that has only a placeholder to make", %{album: album, png: png} do
+      {:ok, media} = complete(album, :avif_and_placeholder, stored(album, png, "photo.png"))
+      {:ok, media} = Media.save_changes(media, disk: "unreadable")
+      assert :ok = Conversions.process(media, [])
     end
   end
 
