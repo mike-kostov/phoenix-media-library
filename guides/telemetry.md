@@ -41,6 +41,12 @@ All event names begin with `[:phx_media_library, ...]`.
 | `[:phx_media_library, :storage, :stop]` | `%{duration: integer()}` | `%{operation: atom(), path: String.t(), adapter: module()}` |
 | `[:phx_media_library, :storage, :exception]` | `%{duration: integer()}` | `%{operation: atom(), path: String.t(), adapter: module(), kind: atom(), reason: term(), stacktrace: list()}` |
 
+`operation` is `:put`, `:get`, `:delete`, `:delete_many`, `:exists?` or
+`:presigned_upload`. A `:delete_many` event covers all the files in its
+`paths`; its `path` is the first of them. Only adapters with
+`delete_many/2` (S3) emit it, and only for two files or more. Everything
+else emits a `:delete` per file.
+
 ### Batch operations
 
 | Event | Measurements | Metadata |

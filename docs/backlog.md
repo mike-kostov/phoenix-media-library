@@ -66,6 +66,14 @@ Database (`docs/ideas/db-performance.md`):
 - The app's own images through the library, by key, with a repeatable
   sync (`docs/ideas/system-assets.md`, Mike 2026-10-09).
 
+Temporary files (found with spec 04, 2026-12-22):
+- Only the job's own folder has a random name. The other files (fetched
+  originals, PDF pages, WebP, AVIF, variants) are named with
+  `unique_integer`, which repeats between nodes, so two nodes with one
+  temporary folder can read or delete each other's.
+- `Webp.transcode/5` leaves its file behind when the image processor or the
+  storage raises.
+
 
 ## Parking lot
 

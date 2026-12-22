@@ -4,6 +4,8 @@ defmodule PhxMediaLibrary.StorageWrapper do
 
   alias PhxMediaLibrary.Telemetry
 
+  require Logger
+
   defstruct [:adapter, :config]
 
   def put(%__MODULE__{adapter: adapter, config: config}, path, content) do
@@ -37,6 +39,43 @@ defmodule PhxMediaLibrary.StorageWrapper do
         {result, %{operation: :delete, path: path, adapter: adapter}}
       end
     )
+  end
+
+  # Several files at once where the adapter can (delete_many/2), else one by
+  # one. Every path is tried. Callers go on when files stay behind, as their
+  # record is gone or changed, so those are logged here.
+  def delete_many(%__MODULE__{} = storage, paths) do
+    with {:error, failed} = error <- do_delete_many(storage, paths) do
+      Logger.warning(
+        "[PhxMediaLibrary] files could not be deleted and are still in storage " <>
+          "(#{length(failed)}): #{Enum.map_join(Enum.take(failed, 20), ", ", &describe_failure/1)}" <>
+          if(length(failed) > 20, do: ", ...", else: "")
+      )
+
+      error
+    end
+  end
+
+  defp describe_failure({path, reason}), do: "#{path} (#{inspect(reason, limit: 10)})"
+
+  defp do_delete_many(_storage, []), do: :ok
+
+  defp do_delete_many(%__MODULE__{adapter: adapter, config: config} = storage, paths) do
+    Code.ensure_loaded(adapter)
+
+    if length(paths) > 1 and function_exported?(adapter, :delete_many, 2) do
+      # `path` is in every storage event, so handlers can rely on it.
+      metadata = %{operation: :delete_many, path: hd(paths), paths: paths, adapter: adapter}
+
+      Telemetry.span([:phx_media_library, :storage], metadata, fn ->
+        {adapter.delete_many(paths, config), metadata}
+      end)
+    else
+      failed =
+        for path <- paths, {:error, reason} <- [delete(storage, path)], do: {path, reason}
+
+      if failed == [], do: :ok, else: {:error, failed}
+    end
   end
 
   def exists?(%__MODULE__{adapter: adapter, config: config}, path) do

@@ -60,6 +60,16 @@ defmodule PhxMediaLibrary.ResponsiveImages do
   Generate responsive image variants for a media item.
 
   Returns updated responsive_images data to be stored on the media record.
+
+  ## Options
+
+    * `:widths`: the variants' widths; default the configured ones
+    * `:source`: a local copy of the image, to avoid fetching it
+
+  ## Examples
+
+      {:ok, data} = PhxMediaLibrary.ResponsiveImages.generate(media, :thumb, widths: [320, 640])
+
   """
   @spec generate(Media.t(), atom() | nil, keyword()) ::
           {:ok, responsive_data()} | {:error, term()}
@@ -69,9 +79,11 @@ defmodule PhxMediaLibrary.ResponsiveImages do
     # false deleted the original (spec 02, B14).
     fun = &generate_from(media, conversion, opts, &1)
 
-    if conversion,
-      do: LocalSource.with_path(media, conversion, fun),
-      else: LocalSource.with_source(media, fun)
+    cond do
+      path = opts[:source] -> fun.(path)
+      conversion -> LocalSource.with_path(media, conversion, fun)
+      true -> LocalSource.with_source(media, fun)
+    end
   end
 
   defp generate_from(media, conversion, opts, source_path) do

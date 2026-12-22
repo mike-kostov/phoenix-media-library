@@ -269,8 +269,10 @@ defmodule PhxMediaLibrary.Media do
     get_in(responsive || %{}, ["blurhash"])
   end
 
-  # custom_properties keys the library maintains itself.
-  @reserved_properties ~w(webp webp_width webp_height source_url)
+  # custom_properties keys the library maintains itself. The file ones name
+  # files the media owns: they are served, and deleted with it.
+  @file_properties ~w(webp webp_width webp_height avif)
+  @reserved_properties @file_properties ++ ["source_url"]
 
   @doc """
   Merge `properties` into the media's custom properties and save. A `nil`
@@ -290,7 +292,7 @@ defmodule PhxMediaLibrary.Media do
   def update_custom_properties(%__MODULE__{} = media, properties) when is_map(properties) do
     properties = Map.new(properties, fn {key, value} -> {to_string(key), value} end)
 
-    case Enum.filter(Map.keys(properties), &(&1 in @reserved_properties)) do
+    case reserved_keys(properties, @reserved_properties) do
       [] ->
         {removed, set} = Enum.split_with(properties, fn {_key, value} -> is_nil(value) end)
 
@@ -305,6 +307,24 @@ defmodule PhxMediaLibrary.Media do
         {:error, {:reserved_properties, reserved}}
     end
   end
+
+  @doc false
+  # For properties given with a new file. "source_url" is allowed there:
+  # copies of media added by URL carry it over.
+  @spec check_new_properties(term()) :: :ok | {:error, {:reserved_properties, [String.t()]}}
+  def check_new_properties(%{} = properties) do
+    case reserved_keys(properties, @file_properties) do
+      [] -> :ok
+      reserved -> {:error, {:reserved_properties, reserved}}
+    end
+  end
+
+  # Not a map (nil, a keyword list): left to the changeset.
+  def check_new_properties(_properties), do: :ok
+
+  # Atom keys count too: they are strings once the row is read back.
+  defp reserved_keys(properties, reserved),
+    do: properties |> Map.keys() |> Enum.map(&to_string/1) |> Enum.filter(&(&1 in reserved))
 
   @doc """
   Set the alt text image components use for this media (see `alt_text/1`).
@@ -424,18 +444,29 @@ defmodule PhxMediaLibrary.Media do
   end
 
   @doc """
-  Delete every file this media record owns (see `owned_paths/1`) from
-  storage, without touching the database record. Missing files are ignored.
+  Delete every file a media record, or each of a list, owns (see
+  `owned_paths/1`) from storage, without touching the database record.
+  Missing files are ignored; a file that can't be deleted is logged as a
+  warning and stays in storage. On S3 the files go in bulk requests of up to
+  1,000, so a list costs fewer than one call per record.
 
   ## Examples
 
       :ok = PhxMediaLibrary.Media.delete_files(media)
+      :ok = PhxMediaLibrary.Media.delete_files([media, other])
 
   """
-  @spec delete_files(t()) :: :ok
-  def delete_files(%__MODULE__{disk: disk} = media) do
-    storage = Config.storage_adapter(disk)
-    media |> owned_paths() |> Enum.each(&StorageWrapper.delete(storage, &1))
+  @spec delete_files(t() | [t()]) :: :ok
+  def delete_files(%__MODULE__{} = media), do: delete_files([media])
+
+  def delete_files(media_items) when is_list(media_items) do
+    media_items
+    |> Enum.group_by(& &1.disk)
+    |> Enum.each(fn {disk, items} ->
+      disk
+      |> Config.storage_adapter()
+      |> StorageWrapper.delete_many(Enum.flat_map(items, &owned_paths/1))
+    end)
   end
 
   defp responsive_source("original"), do: nil
@@ -640,6 +671,9 @@ defmodule PhxMediaLibrary.Media do
   them to the struct. Processing steps use it so an upload can collect
   every step's changes and write its row once (spec 02, C4); repairs write
   per step.
+
+  It writes what it is given, reserved custom properties included. For
+  properties of your own, use `update_custom_properties/2`.
 
   ## Examples
 
