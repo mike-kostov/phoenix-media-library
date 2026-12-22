@@ -187,6 +187,7 @@ uploader.
 | **WebP & HEIC** | Conversions are WebP; `webp: true` also transcodes raster and HEIC originals to WebP and serves them |
 | **File naming** | `:semantic` (default), `:slug` or `:random` stored names; the uploaded name kept for alt text and downloads |
 | **Metadata** | Dimensions, EXIF, format and type stored in a `metadata` JSON field |
+| **Phone photos** | Turned upright, with the size shown; the files made from them carry no GPS position, camera data or XMP |
 | **Signed and download URLs** | Expiring URLs on disk and S3; downloads keep the uploaded name, with a UTF-8 `filename*` |
 | **Bulk import** | `import_media/2`: thousands of files across records and collections, rows in batches, derivatives in the background |
 | **Any source** | Paths, uploads, `{:binary, ...}`, `{:base64, ...}` (data URIs too) and `{:stream, ...}`, all checked like uploads |

@@ -29,7 +29,12 @@ defmodule PhxMediaLibrary.ImageProcessor do
   @doc "Apply a conversion to an image."
   @callback apply_conversion(image(), Conversion.t()) :: {:ok, image()} | {:error, term()}
 
-  @doc "Save an image to a file path. Returns the image for chaining."
+  @doc """
+  Save an image to a file path. Returns the image for chaining.
+
+  Leave out the original's metadata (EXIF with its GPS position, XMP), as the
+  default processor does: the files are served to anyone who can see the page.
+  """
   @callback save(image(), path :: String.t(), opts :: keyword()) ::
               {:ok, image()} | {:error, term()}
 

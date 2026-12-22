@@ -47,7 +47,10 @@ if Code.ensure_loaded?(Image) do
       quality = opts[:quality]
       write_opts = write_opts_for_format(format, quality)
 
-      Image.write(image, path, write_opts)
+      # What a camera or an editor adds (GPS position, serial number, XMP)
+      # stays out of the files made from the original, which are public more
+      # often than not. A color profile the pixels need is kept.
+      Image.write(image, path, [strip_metadata: true] ++ write_opts)
     end
 
     defp write_opts_for_format(format, quality) when format in [:jpg, :jpeg] do

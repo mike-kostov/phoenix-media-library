@@ -108,7 +108,7 @@ defmodule PhxMediaLibrary.Fixtures do
   Creates a photo as a phone stores a portrait one: 800x600 pixels lying on
   their side, with an EXIF orientation that turns them upright, so it is
   shown as 600x800. Red, with a blue square in the top right corner as
-  shown. It carries a GPS position, a camera name and XMP.
+  shown. It carries a GPS position, a camera name, XMP and, in a JPEG, IPTC.
 
   Options: `:format` (default `:jpg`), `:orientation` (default 6).
   """
@@ -129,6 +129,11 @@ defmodule PhxMediaLibrary.Fixtures do
 
         :ok =
           MutableImage.set(mut, "xmp-data", :VipsBlob, "<x:xmpmeta xmlns:x='adobe:ns:meta/'/>")
+
+        # A Photoshop block with one IPTC field, the city. JPEG only.
+        iptc = <<0x1C, 2, 90, 5::16, "Sofia">>
+        block = <<"8BIM", 0x0404::16, 0, 0, byte_size(iptc)::32, iptc::binary>>
+        :ok = MutableImage.set(mut, "iptc-data", :VipsBlob, "Photoshop 3.0\0" <> block)
       end)
 
     :ok = VipsImage.write_to_file(photo, path)

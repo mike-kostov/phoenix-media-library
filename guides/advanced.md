@@ -158,9 +158,9 @@ mix phx_media_library.doctor --id <uuid> --regenerate
 
 After changing settings, `--rebuild` regenerates derivatives and metadata
 that already exist, all or
-`--only metadata,conversions,webp,avif,responsive,placeholders`; `videos`
-reads the metadata of videos again, only when named
-(`--conversion thumb` for one conversion). Narrow any run with `--model`,
+`--only metadata,conversions,webp,avif,responsive,placeholders`
+(`--conversion thumb` for one conversion). `--only videos` reads the metadata
+of videos again; it isn't part of a plain `--rebuild`. Narrow any run with `--model`,
 `--collection` or `--disk`. `--strict` exits with status 1 when it finds
 errors, for scheduled jobs.
 

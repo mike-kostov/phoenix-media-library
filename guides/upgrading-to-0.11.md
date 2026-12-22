@@ -106,7 +106,8 @@ mix hex.audit
 ```
 
 Then rebuild your media once. The pictures made from phone photos had the
-wrong sizes, and this makes them again from the originals:
+wrong sizes and still said where the photo was taken; this makes them again
+from the originals, and removes the GPS position from the records:
 
 ```bash
 mix phx_media_library.doctor --rebuild --dry-run    # shows the plan
@@ -118,9 +119,11 @@ large library run it per collection with `--collection`, at a quiet time.
 URLs stay the same except for widths that change, so files cached by browsers
 or a CDN stay until they expire or you clear them. Copies a media item
 has are made again also when its collection no longer asks for them, as they
-are still served. Two kinds of files stay as they are: those of conversions
-your model no longer declares, and those of media in the trash. After
-restoring an item, rebuild it with `--id`.
+are still served.
+
+Two kinds of media keep the old files, position included: conversions your
+model no longer declares, and media in the trash, whose records keep it too.
+After restoring an item, rebuild it with `--id`.
 
 If you store phone videos, correct their recorded sizes too. This needs
 FFmpeg, and on S3 it downloads each video whole into memory, so choose the
@@ -129,6 +132,10 @@ machine for it:
 ```bash
 mix phx_media_library.doctor --rebuild --only videos
 ```
+
+A WebP whose original is gone (`keep_original: false`) can't be made again.
+The rebuild reports it as failed, and that WebP still holds the GPS position.
+Upload the photo again if that matters.
 
 One more repair is worth a look:
 
@@ -165,6 +172,10 @@ media preloaded, 0.10 may have left files in storage. On a local disk,
 - The `width` and `height` of a portrait phone photo or video are those
   shown. They were swapped. If your code swaps them back by looking at
   `metadata["exif"]["orientation"]`, remove that.
+- Files made from a photo carry no EXIF, XMP or IPTC, so no GPS position,
+  camera or copyright note either. The uploaded original is stored as it
+  came ([Phone photos](collections-and-conversions.md#phone-photos-and-their-metadata)).
+- `metadata["exif"]` has no `"gps"`.
 - `min_width`, `max_height` and the other dimension limits compare the size
   as shown too.
 

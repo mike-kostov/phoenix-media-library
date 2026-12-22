@@ -299,6 +299,25 @@ Conversions made before you change `formats:` keep their files until
 | `:fill` | Stretch to fill dimensions exactly |
 | `:crop` | Crop to exact dimensions from center |
 
+### Phone photos and their metadata
+
+A phone stores a portrait photo lying on its side, with an EXIF orientation
+that says how to turn it, and adds the camera, the time and the GPS position.
+
+- Everything the library makes from the photo is turned upright, and its
+  `width` and `height` are those of the photo as shown.
+- Conversions, WebP, AVIF, responsive variants and placeholders carry no
+  EXIF, XMP or IPTC. Only a color profile the photo needs is kept.
+- `media.metadata["exif"]` has the EXIF without the GPS position.
+
+> **The uploaded file is stored as it came, position included.** Without
+> `webp: true` it is what `PhxMediaLibrary.url/1` returns, also when there is
+> an AVIF, so turn WebP on for a public collection of users' photos. WebP and
+> AVIF uploads get no WebP and are served as they came: leave `image/webp`
+> and `image/avif` out of `accepts:` there. The original can still be
+> downloaded by anyone who has or guesses its URL;
+> `webp: [keep_original: false]` deletes it once everything is made from it.
+
 ### Triggering conversions explicitly
 
 Conversions run automatically when media is added. You can also request specific

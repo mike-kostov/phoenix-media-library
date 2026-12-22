@@ -427,6 +427,9 @@ media.metadata
 # }
 ```
 
+The EXIF is stored without the GPS position, and `width` and `height` are
+those of the photo as shown, after its EXIF orientation is applied.
+
 Image dimensions and EXIF data require the optional `:image` dependency.
 Without it, you still get type classification and format detection.
 
