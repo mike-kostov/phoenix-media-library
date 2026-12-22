@@ -31,6 +31,8 @@ defmodule PhxMediaLibrary.MediaAdder do
     UrlGenerator
   }
 
+  require Logger
+
   defstruct [
     :model,
     :source,
@@ -385,6 +387,7 @@ defmodule PhxMediaLibrary.MediaAdder do
     case Model.collection(model, collection_name) do
       nil ->
         # No explicit collection config - allow any file
+        warn_undeclared_once(Model.model_module(model), collection_name)
         {:ok, :no_config}
 
       %Collection{} = config ->
@@ -392,6 +395,25 @@ defmodule PhxMediaLibrary.MediaAdder do
              :ok <- validate_file_size(config, file_info) do
           {:ok, config}
         end
+    end
+  end
+
+  # A misspelled name skips the checks of the collection it was meant for. A
+  # model that declares no collections chose to work without them.
+  defp warn_undeclared_once(module, collection_name) do
+    name = to_string(collection_name)
+    logged_key = {__MODULE__, :undeclared_logged, module, name}
+
+    with true <- function_exported?(module, :media_collections, 0),
+         [_ | _] = collections <- module.media_collections(),
+         false <- :persistent_term.get(logged_key, false) do
+      :persistent_term.put(logged_key, true)
+
+      Logger.warning(
+        "[PhxMediaLibrary] #{inspect(module)} doesn't declare a collection #{inspect(name)}, " <>
+          "so no accepted types, sizes or other limits apply to its files. " <>
+          "Declared: #{Enum.map_join(collections, ", ", & &1.name)}"
+      )
     end
   end
 

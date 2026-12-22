@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- A warning when a file goes to a collection the model doesn't declare,
+  logged once per model and name. Such a collection has no accepted types or
+  size limits, so a misspelled name skipped them silently. The upload is still
+  accepted, and a model that declares no collections logs nothing.
+
 ## [0.10.1] - 2026-11-07
 
 Upgrading from 0.10.0: if your app uses `image`, update both together with

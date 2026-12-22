@@ -37,6 +37,10 @@ media_collections do
 end
 ```
 
+A name the model doesn't declare is accepted too, but none of these limits
+apply to it. In a model that declares collections it is logged as a warning,
+because it is often a typo.
+
 ### File naming
 
 The library chooses the name a file is stored under; the uploader's name
