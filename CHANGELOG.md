@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Upgrading from 0.10: update Elixir and `image`, and declare every collection
+you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
+
 ### Breaking changes
 - **Files go only to declared collections** (ADR-028). Adding a file to a
   collection the model doesn't declare raises `ArgumentError`; it was

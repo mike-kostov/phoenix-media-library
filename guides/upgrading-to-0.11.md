@@ -1,0 +1,162 @@
+# Upgrading to 0.11
+
+0.11 needs Elixir 1.20, `image` 1.3 if you use it, and a `collection` line
+for every collection name your app uses. There is no migration.
+
+```elixir
+{:phx_media_library, "~> 0.11"}
+```
+
+0.x releases change things without a deprecation period (ADR-027); every
+such change is below.
+
+## Required steps
+
+### 1. Update Elixir
+
+The minimum is Elixir 1.20, up from 1.15. Elixir 1.20 runs on Erlang/OTP 27
+or later. Update your servers and build images too, not only your own
+machine.
+
+### 2. Update `image`
+
+If your app has `:image`, change its requirement in `mix.exs`:
+
+```elixir
+{:image, "~> 1.3"}
+```
+
+Then fetch both together:
+
+```bash
+mix deps.update phx_media_library image
+```
+
+Conversions look the same as before. If your own code calls `Image`, read
+its changelog, as 1.0 changed some functions.
+
+### 3. Declare every collection
+
+Adding a file to a collection the model doesn't declare now raises
+`ArgumentError` (ADR-028). It was accepted without any limits, so a
+misspelled name skipped the file type and size checks silently.
+
+Find the names your app has used, with your media table's name:
+
+```sql
+SELECT mediable_type, collection_name, count(*)
+FROM media
+GROUP BY mediable_type, collection_name;
+```
+
+Every name you still add files to needs a line in its model, also in models
+that declared no collections until now:
+
+```elixir
+media_collections do
+  collection :images, max_files: 20
+  collection :attachments
+end
+```
+
+A collection without options has no limits, as before. Search your code too:
+the query doesn't show names that have no media yet.
+
+The compiler helps with part of this. It warns when a model declares no
+collections, and when `has_media/1` or a conversion's `collections:` names
+one it doesn't declare. It can't check the names you pass to
+`to_collection/3`; those raise when a file is added. `allow_media_upload/3`
+and `MediaLive` raise as soon as the page opens, so opening each upload page
+once finds them. `import_media/2` reports the entry as failed.
+
+Media already stored under an undeclared name can still be read, moved and
+deleted. `MediaLive` can't show it, as it also uploads; `<.media_gallery>`
+can.
+
+### 4. Check your body limits, if you update Plug
+
+`mix hex.audit` will probably ask for Plug 1.21, which fixes a security
+problem and lowers its default limits in `Plug.Parsers`:
+
+| Body | Before | Plug 1.21 | Option |
+|---|---|---|---|
+| JSON | 8 MB | 1 MB | `:length` and `:max_parse_heap_size` of `:json` |
+| Fields of a multipart form | 8 MB with the files | 1 MB | `:length` of `:multipart` |
+| Files in a multipart form | 8 MB with the fields | 8 MB | `:file_length` of `:multipart` |
+
+If your endpoint sets only `:length` for `:multipart`, it still limits files
+too, and Plug warns. Set both:
+
+```elixir
+plug Plug.Parsers,
+  parsers: [:urlencoded, {:multipart, length: 1_000_000, file_length: 20_000_000}, :json],
+  pass: ["*/*"],
+  json_decoder: Phoenix.json_library()
+```
+
+LiveView uploads, and so `MediaLive`, don't go through these limits.
+
+## After upgrading
+
+Run the audit in your app and update what it reports. If you store files on
+S3, that includes `ex_aws` and `ex_aws_s3`:
+
+```bash
+mix hex.audit
+```
+
+Two repairs are worth a look. Each one shows its plan first with `--dry-run`:
+
+```bash
+# Makes the WebP, AVIF, variants and placeholders that direct uploads and
+# imports missed in collections without conversions.
+mix phx_media_library.doctor --regenerate --dry-run
+
+# Makes the blur placeholders again, for the right colors in phone photos.
+mix phx_media_library.doctor --rebuild --only placeholders --dry-run
+```
+
+If your app calls `clear_collection/2` or `clear_media/1` on records with
+media preloaded, 0.10 may have left files in storage. On a local disk,
+`mix phx_media_library.clean` lists them
+([Advanced](advanced.md#clean-orphaned-files)).
+
+## Changes you may notice
+
+### Uploads
+
+- **Direct uploads** of images are checked against the collection's
+  `max_pixels` and dimension limits, so `complete_external_upload/4` can
+  return those errors. They also get their metadata, WebP, AVIF, variants
+  and placeholder.
+- **Custom properties** can't set `avif`, `webp`, `webp_width` or
+  `webp_height`, which name the library's own files. You get
+  `{:error, {:reserved_properties, keys}}`.
+- **Uploads inside your own transaction** get their conversions with the
+  default `Task` processor. The task waits up to a minute for the commit.
+- PNG files with EXIF data have it in `metadata["exif"]`.
+- Cropped conversions no longer carry the photo's EXIF thumbnail, which
+  still showed what was cropped away.
+
+### Deleting and reordering
+
+- On S3, deleting media with two files or more takes one request. **Storage
+  telemetry** reports it as one `:delete_many` event with all the `paths`,
+  instead of a `:delete` for each file. Change handlers that count deletes
+  ([Telemetry](telemetry.md#storage-operations)).
+- Files that can't be deleted from storage are logged as a warning.
+- `reorder/3` with only some of a collection's IDs puts the other items
+  after them. An invalid ID is ignored instead of raising.
+
+### Temporary files
+
+Temporary files can be read only by the user your app runs as, and have
+random names. This matters to you only if a custom image processor or
+document renderer runs as another user.
+
+## New in 0.11
+
+| Feature | Where |
+|---|---|
+| Compile warnings for undeclared collections | [Collections & conversions](collections-and-conversions.md#collections) |
+| `delete_many/2`, an optional callback for storage adapters | [Storage](storage.md#behaviour-callbacks) |
