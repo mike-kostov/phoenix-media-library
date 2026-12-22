@@ -22,14 +22,14 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
 - **Uploaded images are stored without their metadata** (ADR-029): the GPS
   position, camera, dates and other EXIF, and the XMP, IPTC and comments that
   editors such as Photoshop leave. The picture itself is copied bit for bit,
-  with its color profile and orientation. It holds for JPEG, PNG, WebP, AVIF
+  and keeps its orientation, color profile and HDR. It holds for JPEG, PNG, WebP, AVIF
   and HEIC, also when they are imported or sent straight to storage; GIF,
   TIFF and videos are stored as they came. `media.metadata["exif"]` still has
-  the camera and the date. The video of a motion photo goes too, and the HDR
-  gain map of a JPEG. Set `strip_metadata: false`, in the config or on a collection, to
-  store files as they came, or remove less with `:metadata`, `:gps` or
-  `[:gps, :metadata]`. Images already stored change only with
-  `doctor --rebuild --only originals`.
+  the camera and the date. The video of a motion photo goes too. The setting,
+  in the config or on a collection, is
+  `strip_metadata: [:gps, :exif, :editor_meta]`: take out what should stay, or
+  set `false` to store files as they came. Images already stored change only
+  with `doctor --rebuild --only originals`.
 - **Requires Elixir 1.20 or later**, up from 1.15, and so Erlang/OTP 27 or
   later.
 - **Requires `image` 1.3 or later**, up from 0.73, if your app uses it. Set

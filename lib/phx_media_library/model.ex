@@ -190,10 +190,10 @@ defmodule PhxMediaLibrary.Model do
   ## Examples
 
       PhxMediaLibrary.Model.strip_metadata(post, :photos)
-      #=> [:exif, :metadata]
+      #=> [:gps, :exif, :editor_meta]
 
   """
-  @spec strip_metadata(target(), atom() | String.t()) :: [:exif | :gps | :metadata]
+  @spec strip_metadata(target(), atom() | String.t()) :: [:exif | :gps | :editor_meta]
   def strip_metadata(target, collection_name),
     do: target |> override(collection_name, :strip_metadata) |> Config.strip_metadata()
 

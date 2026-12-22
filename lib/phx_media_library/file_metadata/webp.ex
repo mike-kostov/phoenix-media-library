@@ -57,7 +57,7 @@ defmodule PhxMediaLibrary.FileMetadata.Webp do
   defp edit({type, data} = chunk, parts) do
     cond do
       type in @picture -> [chunk]
-      :metadata in parts -> []
+      :editor_meta in parts -> []
       :gps not in parts -> [chunk]
       type == "XMP " -> xmp(FileMetadata.xmp_without_gps(data))
       FileMetadata.gps_data?(data) -> []

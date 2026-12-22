@@ -6,18 +6,19 @@ defmodule PhxMediaLibrary.FileMetadata do
   #
   # What to remove is a list, as `Config.strip_metadata/1` returns it:
   #
-  #   * `:exif`: all EXIF, but for the orientation of a photo that lies on its
-  #     side, which would be shown lying down without it
   #   * `:gps`: the GPS position in EXIF and XMP
-  #   * `:metadata`: what editors leave: XMP, IPTC, Photoshop's blocks,
+  #   * `:exif`: all EXIF
+  #   * `:editor_meta`: what editors leave: XMP, IPTC, Photoshop's blocks,
   #     comments, text, content credentials, and anything else that doesn't
   #     change the picture. The EXIF stays
   #
-  # A color profile always stays: the colors need it.
+  # What the picture needs to look right always stays: the color profile, the
+  # orientation of a photo that lies on its side, and the HDR gain map with the
+  # numbers it is used with (`FileMetadata.Hdr`).
 
   alias PhxMediaLibrary.FileMetadata.{Exif, Heif, Jpeg, Png, Webp}
 
-  @type part :: :exif | :gps | :metadata
+  @type part :: :exif | :gps | :editor_meta
 
   @doc """
   The file without `parts`: `{:ok, content}`, or `:unchanged` when it has none
@@ -71,11 +72,16 @@ defmodule PhxMediaLibrary.FileMetadata do
     do: mime_type in ~w(image/jpeg image/png image/webp image/avif image/heic image/heif)
 
   @doc """
-  An EXIF block (a TIFF) without `parts`, or `nil` when nothing is left.
+  An EXIF block (a TIFF) without `parts`, or `nil` when nothing is left. With
+  `apple_hdr?`, what Apple's HDR photos need of it is left too.
   """
-  @spec exif(binary(), [part()]) :: binary() | nil
-  def exif(tiff, parts) do
-    if :exif in parts, do: Exif.orientation_only(tiff), else: Exif.without(tiff, parts)
+  @spec exif(binary(), [part()], boolean()) :: binary() | nil
+  def exif(tiff, parts, apple_hdr? \\ false) do
+    cond do
+      :exif not in parts -> Exif.without(tiff, parts)
+      apple_hdr? -> Exif.orientation_and_headroom(tiff)
+      true -> Exif.orientation_only(tiff)
+    end
   end
 
   # A property such as exif:GPSLatitude, geo:lat or drone-dji:LRFTargetLat, as
@@ -137,7 +143,11 @@ defmodule PhxMediaLibrary.FileMetadata do
   """
   @spec gps_data?(binary()) :: boolean()
   def gps_data?(data) do
-    data =~ ~r/gps_?(?:lat|long|pos|coord|info)/i or
-      :binary.match(data, [<<"8BIM", 0x0422::16>>, <<"8BIM", 0x0423::16>>]) != :nomatch
+    data =~ ~r/gps_?(?:lat|long|pos|coord|info)/i or exif_data?(data)
   end
+
+  @doc "Whether it is Photoshop's blocks with EXIF among them."
+  @spec exif_data?(binary()) :: boolean()
+  def exif_data?(data),
+    do: :binary.match(data, [<<"8BIM", 0x0422::16>>, <<"8BIM", 0x0423::16>>]) != :nomatch
 end

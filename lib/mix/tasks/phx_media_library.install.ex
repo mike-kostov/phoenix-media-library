@@ -177,6 +177,8 @@ defmodule Mix.Tasks.PhxMediaLibrary.Install do
         config :phx_media_library,
           repo: #{inspect(repo_module())},
           default_disk: :local,
+          # Removed from uploaded images, or false to keep them as they came:
+          strip_metadata: [:gps, :exif, :editor_meta],
           # mediable_id_type: :binary_id,  # :binary_id (default), :integer, or :string
           disks: [
             local: [

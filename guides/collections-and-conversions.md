@@ -312,32 +312,38 @@ that says how to turn it, and adds the camera, the time and the GPS position.
 - Conversions, WebP, AVIF, responsive variants and placeholders carry no
   EXIF, XMP or IPTC. Only a color profile the photo needs is kept.
 - The uploaded image itself is stored without them too. The picture's bytes
-  are copied, not compressed again, so it looks exactly the same.
+  are copied, not compressed again, so it looks exactly the same, in HDR too.
 - `media.metadata["exif"]` keeps the EXIF, without the GPS position.
 
-`strip_metadata:` changes what is removed from the uploaded image, for the
+`strip_metadata:` lists what is removed from the uploaded image, for the
 whole app or for one collection:
 
 ```elixir
-config :phx_media_library, strip_metadata: [:gps, :metadata]
+# The default
+config :phx_media_library, strip_metadata: [:gps, :exif, :editor_meta]
 
 collection :archive, strip_metadata: false
 ```
 
 | Value | Removed from the uploaded image |
 |---|---|
-| `true` (default) or `:all` | All EXIF, except how the photo is turned, and all of `:metadata` |
-| `:metadata` | What editors such as Photoshop leave: XMP, IPTC, comments, content credentials. **EXIF stays, GPS position included** |
 | `:gps` | The GPS position, in EXIF and XMP |
-| `[:gps, :metadata]` | Both. The camera and the date stay |
+| `:exif` | All EXIF: the camera, the dates, and the GPS position in it. A position in XMP needs `:gps` or `:editor_meta` |
+| `:editor_meta` | What editors such as Photoshop leave: XMP, IPTC, comments, content credentials, previews. **EXIF stays, GPS position included** |
+| A list of these | Each of them. With `[:gps, :editor_meta]`, the camera and the dates stay |
+| `:all` | All of them, like the default |
 | `false` | Nothing |
 
-The color profile always stays. The video of a motion photo is removed with
-every value but `false`, as it holds a position too. The HDR gain map of a
-JPEG is removed with every value but `:gps` and `false`, so such a photo is
-shown without HDR; that of a HEIC stays, as does its depth map, without the
-metadata that some viewers need to use them. The size and checksum of the media are those of the
-stored file.
+What a photo needs to look right is never removed: how it is turned, its
+color profile, and its HDR gain map, the small picture that says which parts
+to show brighter. Of the metadata that describes the gain map, only the
+numbers for it stay. The depth map in a HEIC portrait stays too, but `:editor_meta`
+removes what some apps need to use it. The video of a motion photo is removed with every value
+but `false`, as it holds a position too. The size and checksum of the media
+are those of the stored file.
+
+Conversions, WebP, AVIF and responsive variants are made without HDR; only the
+original has it.
 
 > **Only JPEG, PNG, WebP, AVIF and HEIC are cleaned.** GIF, TIFF, videos,
 > PDFs and other files are stored as they came, and a phone video can hold a

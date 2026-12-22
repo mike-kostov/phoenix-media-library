@@ -9,15 +9,22 @@ none of that since spec 05, but the uploaded file did, and it can be
 downloaded.
 
 `config :phx_media_library, strip_metadata:` sets what is removed from it,
-and `strip_metadata:` on a collection overrides that:
+and `strip_metadata:` on a collection overrides that. The default is a list
+that says what goes, `[:gps, :exif, :editor_meta]`:
 
 | Value | Removed |
 |---|---|
-| `true` (default), `:all` | All EXIF, and all of `:metadata` |
-| `:metadata` | What editors leave: XMP, IPTC, Photoshop blocks, comments, content credentials, data appended to the picture |
-| `:gps` | The GPS position, in EXIF and XMP, and the video of a motion photo, which has one too |
-| A list, `[:gps, :metadata]` | Each of these; the camera and the date stay |
+| `:gps` | The GPS position, in EXIF and XMP |
+| `:exif` | All EXIF: the camera, the dates, and the position in it |
+| `:editor_meta` | What editors leave: XMP, IPTC, Photoshop blocks, comments, content credentials, previews appended to the picture. EXIF stays |
+| A list of these | Each of them |
+| `:all` | All of them, like the default |
 | `false` | Nothing |
+
+What the photo needs to look right stays with every value: how it is turned,
+its color profile, and its HDR gain map with the numbers it is used with. The
+video of a motion photo goes with every value but `false`, as it has a
+position of its own.
 
 Acceptance criteria:
 
@@ -25,7 +32,8 @@ Acceptance criteria:
    removes, however it arrives: upload, URL, import, copy, move or direct
    upload to storage.
 2. Its pixels are the same, bit for bit. The color profile stays, and so does
-   the orientation of a photo that is stored turned.
+   the orientation of a photo that is stored turned. An HDR photo is still
+   one, just as bright, for Apple's and Google's readers.
 3. The record's size and checksum are those of the stored file. It keeps the
    EXIF it had, without the GPS position.
 4. The file the caller passed isn't changed.

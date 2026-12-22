@@ -54,7 +54,7 @@ defmodule PhxMediaLibrary.FileMetadata.Png do
     cond do
       first in ?A..?Z or type in @picture -> {chunk(chunk), left}
       type in @text -> edit_text(chunk, data, left, parts)
-      :metadata in parts -> {[], left}
+      :editor_meta in parts -> {[], left}
       :gps in parts and FileMetadata.gps_data?(data) -> {[], left}
       true -> {chunk(chunk), left}
     end
@@ -67,14 +67,16 @@ defmodule PhxMediaLibrary.FileMetadata.Png do
     cond do
       name in ~w(icc icm) -> {chunk(chunk), left}
       name in ~w(exif APP1) and :exif not in parts -> edit_profile(chunk, name, left, parts)
-      :metadata in parts -> {[], left}
+      :editor_meta in parts -> {[], left}
       true -> edit_profile(chunk, name, left, parts)
     end
   end
 
   defp edit_text(chunk, data, left, parts) do
     cond do
-      :metadata in parts -> {[], left}
+      :editor_meta in parts -> {[], left}
+      # ImageMagick also writes each EXIF tag as text.
+      :exif in parts and String.starts_with?(data, "exif:") -> {[], left}
       :gps in parts -> text_without_gps(chunk, data, left)
       true -> {chunk(chunk), left}
     end
@@ -99,7 +101,6 @@ defmodule PhxMediaLibrary.FileMetadata.Png do
     end
   end
 
-  # ImageMagick also writes each EXIF tag as text.
   defp text_without_gps(chunk, data, left) do
     case text(chunk, left) do
       {:ok, text, left} ->
@@ -140,7 +141,7 @@ defmodule PhxMediaLibrary.FileMetadata.Png do
        do: FileMetadata.exif(tiff, parts)
 
   defp edited_profile(profile, parts) do
-    if :metadata not in parts and not FileMetadata.gps?(profile) and
+    if :editor_meta not in parts and not FileMetadata.gps?(profile) and
          not FileMetadata.gps_data?(profile),
        do: profile
   end
