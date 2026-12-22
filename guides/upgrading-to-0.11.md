@@ -107,7 +107,8 @@ mix hex.audit
 
 Then rebuild your media once. The pictures made from phone photos had the
 wrong sizes and still said where the photo was taken; this makes them again
-from the originals, and removes the GPS position from the records:
+from the originals, and removes the GPS position from the records. Animated
+images are served animated again:
 
 ```bash
 mix phx_media_library.doctor --rebuild --dry-run    # shows the plan
@@ -178,9 +179,16 @@ media preloaded, 0.10 may have left files in storage. On a local disk,
 - `metadata["exif"]` has no `"gps"`.
 - `min_width`, `max_height` and the other dimension limits compare the size
   as shown too.
-
 - A custom image processor should turn the image upright in `open/1`, as the
   recorded sizes are those of the upright image.
+
+### Animated images
+
+An animated GIF or WebP is served as uploaded. It no longer gets a WebP, AVIF
+or responsive variants, which were still pictures, and `keep_original: false`
+keeps it. Large GIFs are therefore served in full; limit them with `max_size`.
+Conversions show the first frame, as before. An animation whose original
+`keep_original: false` already deleted is lost; upload it again.
 
 ### Deleting and reordering
 

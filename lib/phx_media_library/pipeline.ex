@@ -113,6 +113,7 @@ defmodule PhxMediaLibrary.Pipeline do
   Generate the served WebP from the original, using the collection's WebP
   settings. Media that has a WebP serves it, so it is made again also when
   the collection no longer asks for one; the same goes for `avif/2`.
+  An animated GIF gets none (see `animated?/2`).
 
   ## Examples
 
@@ -131,6 +132,9 @@ defmodule PhxMediaLibrary.Pipeline do
       not Webp.convertible?(media.mime_type) ->
         {:skip, :not_convertible}
 
+      animated?(media, opts) ->
+        drop_still(media, "webp", opts)
+
       true ->
         storage = Config.storage_adapter(media.disk)
         original = PathGenerator.relative_path(media, nil)
@@ -144,6 +148,7 @@ defmodule PhxMediaLibrary.Pipeline do
   Generate the AVIF of the served file when the collection has `avif:` on.
   It has the served file's size (WebP's `max_dimension`, when WebP is on).
   Skipped, and logged once, when the image processor can't write AVIF.
+  An animated GIF or WebP gets none (see `animated?/2`).
 
   ## Options
 
@@ -168,24 +173,80 @@ defmodule PhxMediaLibrary.Pipeline do
       not Avif.convertible?(media.mime_type) ->
         {:skip, :not_convertible}
 
+      animated?(media, opts) ->
+        drop_still(media, "avif", opts)
+
       not Avif.supported?() ->
         Avif.log_unsupported_once()
         # An AVIF it has stays as it is, which a rebuild should report.
         if serves?(media, "avif"), do: {:error, :avif_unsupported}, else: {:skip, :unsupported}
 
       true ->
-        webp = Model.webp_settings(target, media.collection_name)
-        max_dimension = if webp[:enabled] or serves?(media, "webp"), do: webp[:max_dimension]
-        settings = Keyword.put(settings, :max_dimension, max_dimension)
-        storage = Config.storage_adapter(media.disk)
-        original = PathGenerator.relative_path(media, nil)
-        with_source(media, opts, &Avif.encode(media, &1, settings, storage, original, opts))
+        encode_avif(media, target, settings, opts)
     end
+  end
+
+  defp encode_avif(media, target, settings, opts) do
+    webp = Model.webp_settings(target, media.collection_name)
+    max_dimension = if webp[:enabled] or serves?(media, "webp"), do: webp[:max_dimension]
+    settings = Keyword.put(settings, :max_dimension, max_dimension)
+    storage = Config.storage_adapter(media.disk)
+    original = PathGenerator.relative_path(media, nil)
+    with_source(media, opts, &Avif.encode(media, &1, settings, storage, original, opts))
   end
 
   # A copy the record has is served and made again, also when the collection
   # no longer asks for one.
   defp serves?(media, format), do: is_binary((media.custom_properties || %{})[format])
+
+  @doc """
+  Whether the media is an animated GIF or WebP. It is served as uploaded: a
+  WebP, AVIF or variant made of it would be a still picture in its place.
+  Conversions and placeholders show its first frame.
+
+  Read from the metadata, or from the file for media without it.
+
+  ## Examples
+
+      PhxMediaLibrary.Pipeline.animated?(media)
+      #=> false
+
+  """
+  @spec animated?(Media.t(), keyword()) :: boolean()
+  def animated?(media, opts \\ []), do: read_animated(media, opts) == true
+
+  # true, false, :unknown when the image processor can't tell, or the error
+  # reading the file gave.
+  defp read_animated(%Media{metadata: %{"animated" => animated?}}, _opts), do: animated? == true
+
+  defp read_animated(%Media{mime_type: mime} = media, opts)
+       when mime in ["image/gif", "image/webp"] do
+    processor = Config.image_processor()
+    Code.ensure_loaded(processor)
+
+    open = fn path ->
+      with {:ok, image} <- processor.open(path), do: processor.animated?(image)
+    end
+
+    if function_exported?(processor, :animated?, 1),
+      do: with_source(media, opts, open),
+      else: :unknown
+  end
+
+  defp read_animated(%Media{}, _opts), do: false
+
+  # A still copy made before 0.11 goes, so the animation is served again. Not
+  # when it is the only copy left.
+  defp drop_still(media, format, opts) do
+    props = media.custom_properties || %{}
+
+    if is_binary(props[format]) and original_exists?(media) do
+      props = Map.drop(props, [format, "#{format}_width", "#{format}_height"])
+      replace(media, [custom_properties: props], opts)
+    else
+      {:skip, :animated}
+    end
+  end
 
   @doc false
   # Whether webp/2, avif/2, responsive/2 or blurhash/2 makes anything from an
@@ -404,6 +465,7 @@ defmodule PhxMediaLibrary.Pipeline do
   `PhxMediaLibrary.Model.conversion_responsive?/2`. A failure for the
   original fails the step; a failure for a conversion is logged. Variants the
   media already has are served, so they are always made again.
+  An animated original gets none (see `animated?/2`), its conversions do.
 
   ## Options
 
@@ -427,13 +489,27 @@ defmodule PhxMediaLibrary.Pipeline do
 
     requested? = Keyword.get(opts, :requested, false)
 
-    case Enum.filter(
-           Keyword.get(opts, :of, [nil]),
-           &(ResponsiveImages.formats(media, &1) != [] or
-               responsive_for?(target, media, &1, requested?))
-         ) do
-      [] -> {:skip, :disabled}
-      sources -> store_variants(media, media, sources, opts)
+    sources =
+      Enum.filter(
+        Keyword.get(opts, :of, [nil]),
+        &(ResponsiveImages.formats(media, &1) != [] or
+            responsive_for?(target, media, &1, requested?))
+      )
+
+    cond do
+      sources == [] ->
+        {:skip, :disabled}
+
+      nil in sources and animated?(media, opts) ->
+        # Still variants made before 0.11 go with it.
+        still = without_variants(media)
+
+        if sources == [nil] and still == media,
+          do: {:skip, :animated},
+          else: store_variants(media, still, sources -- [nil], opts)
+
+      true ->
+        store_variants(media, media, sources, opts)
     end
   end
 
@@ -446,6 +522,18 @@ defmodule PhxMediaLibrary.Pipeline do
       replace(media, [responsive_images: responsive], opts)
     end
   end
+
+  # Without the original's variants; its placeholder stays.
+  defp without_variants(%Media{responsive_images: %{"original" => %{} = entry}} = media) do
+    entry = Map.drop(entry, ["variants", "widths", "width", "height", "formats"])
+    put_in(media.responsive_images["original"], entry)
+  end
+
+  # Before 0.8: a bare list of variants.
+  defp without_variants(%Media{responsive_images: %{"original" => [_ | _]} = images} = media),
+    do: %{media | responsive_images: Map.delete(images, "original")}
+
+  defp without_variants(media), do: media
 
   # The original's variants need a full-size image to end its srcset: a
   # PDF's conversions get variants, the PDF itself doesn't.
@@ -519,7 +607,8 @@ defmodule PhxMediaLibrary.Pipeline do
 
   @doc """
   Delete the original of media that serves a WebP, when the collection says
-  `keep_original: false`. The record is unchanged.
+  `keep_original: false`. The record is unchanged. An animated original stays
+  (see `animated?/2`), as does a GIF when the image processor can't tell.
 
   ## Options
 
@@ -539,8 +628,7 @@ defmodule PhxMediaLibrary.Pipeline do
       Keyword.get(settings, :keep_original, true) -> {:skip, :keep_original}
       not webp_served?(media) -> {:skip, :no_webp}
       not original_exists?(media) -> {:skip, :already_gone}
-      Keyword.get(opts, :dry_run, false) -> :ok
-      true -> drop(media)
+      true -> drop(media, read_animated(media, []), opts)
     end
   end
 
@@ -550,13 +638,24 @@ defmodule PhxMediaLibrary.Pipeline do
     |> StorageWrapper.exists?(PathGenerator.relative_path(media, nil))
   end
 
-  defp drop(media) do
-    case Webp.drop_original(media) do
-      # The WebP *is* the original path; nothing to drop.
-      :skip -> {:skip, :no_webp}
-      result -> result
+  # The WebP of an animated image is a still copy from before 0.11.
+  defp drop(_media, true = _animated?, _opts), do: {:skip, :animated}
+
+  defp drop(media, false, opts) do
+    if Keyword.get(opts, :dry_run, false) do
+      :ok
+    else
+      case Webp.drop_original(media) do
+        # The WebP *is* the original path; nothing to drop.
+        :skip -> {:skip, :no_webp}
+        result -> result
+      end
     end
   end
+
+  # Not known to be still, so not deleted.
+  defp drop(_media, :unknown, _opts), do: {:skip, :maybe_animated}
+  defp drop(_media, {:error, _} = error, _opts), do: error
 
   @doc """
   Move all of the media's files to the name its collection's `file_naming`

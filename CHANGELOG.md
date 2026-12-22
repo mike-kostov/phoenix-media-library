@@ -53,6 +53,9 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
 ### Added
 - Compiling a model warns when it declares no collections, or when
   `has_media/1` or a conversion's `collections:` names one it doesn't declare.
+- `metadata["animated"]` says whether a GIF or WebP has several frames, and
+  so does `Pipeline.animated?/1`. Custom image processors can implement the
+  optional `animated?/1`.
 - `doctor --rebuild` also extracts metadata again, or alone with
   `--only metadata`. Keys the extraction doesn't set are kept, also by
   `--reextract`.
@@ -67,6 +70,12 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
 - The `width` and `height` of a portrait phone video are those of the video
   as shown. They were swapped, unlike the poster's. Videos already stored
   need `doctor --rebuild --only videos`.
+- Animated GIF and WebP images are served animated. The WebP, AVIF and
+  responsive variants made of them were still pictures, which were served
+  instead, and `webp: [keep_original: false]` deleted the animation. They get
+  no such copies now, and the original is kept; `max_dimension` doesn't apply
+  to them. Conversions and placeholders show the first frame, as before.
+  `doctor --rebuild` removes the still copies of media already stored.
 - Rebuilding responsive variants or conversions deletes the variants it
   replaces, in widths the image no longer has. They stayed in storage with
   no record of them.

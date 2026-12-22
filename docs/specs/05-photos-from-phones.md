@@ -20,6 +20,7 @@ Acceptance criteria:
 5. `doctor --rebuild` brings stored media up to date and leaves none of the
    replaced files behind.
 
-Out of scope: the uploaded file itself. It is stored as it came, with
-everything in it, and is served where there is no WebP. Whether the
+Out of scope: animated PNG, which libvips reads as a still image; animated
+conversions; and the uploaded file itself. That one is stored as it came,
+with everything in it, and is served where there is no WebP. Whether the
 library should clean it is Mike's decision.

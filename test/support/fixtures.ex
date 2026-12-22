@@ -141,6 +141,26 @@ defmodule PhxMediaLibrary.Fixtures do
   end
 
   @doc """
+  Creates an animated image of three frames, 400x300: black, red, black.
+  `format` is `:gif` or `:webp`.
+  """
+  def create_animated_image(format) do
+    name = "animated_#{:erlang.unique_integer([:positive])}.#{format}"
+    path = Path.join(System.tmp_dir!(), name)
+    [black, red] = for color <- [[0, 0, 0], [255, 0, 0]], do: Image.new!(400, 300, color: color)
+    {:ok, frames} = Operation.arrayjoin([black, red, black], across: 1)
+
+    {:ok, frames} =
+      VipsImage.mutate(frames, fn mut ->
+        :ok = MutableImage.set(mut, "page-height", :gint, 300)
+        :ok = MutableImage.set(mut, "delay", :VipsArrayInt, [100, 100, 100])
+      end)
+
+    :ok = VipsImage.write_to_file(frames, path)
+    path
+  end
+
+  @doc """
   Creates a minimal valid PNG file.
   """
   def create_minimal_png(path) do
