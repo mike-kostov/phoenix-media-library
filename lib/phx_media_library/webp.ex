@@ -10,7 +10,7 @@ defmodule PhxMediaLibrary.Webp do
       media.custom_properties["webp"]  #=> "posts/42/<uuid>/posts_42_images_<uuid>.webp"
   """
 
-  alias PhxMediaLibrary.{Config, StorageWrapper}
+  alias PhxMediaLibrary.{Config, StorageWrapper, TempFiles}
   require Logger
 
   # Raster formats libvips can decode into WebP. Excludes SVG (vector) and WebP
@@ -101,22 +101,21 @@ defmodule PhxMediaLibrary.Webp do
   def transcode(source_path, format, settings, storage, storage_path) do
     processor = Config.image_processor()
     save_opts = Enum.reject([format: format, quality: settings[:quality]], &is_nil(elem(&1, 1)))
-    tmp = Path.join(System.tmp_dir!(), "#{System.unique_integer([:positive])}.#{format}")
 
-    result =
+    TempFiles.with_dir(fn dir ->
+      # libvips picks the encoder by the destination extension, so the temp
+      # path (not just `format:`) carries the format's extension.
+      tmp = Path.join(dir, "image.#{format}")
+
       with {:ok, image} <- processor.open(source_path),
            {:ok, {image, dims}} <-
              fit_within(image, Keyword.get(settings, :max_dimension), processor),
-           # libvips picks the encoder by the destination extension, so the
-           # temp path (not just `format:`) carries the format's extension.
            {:ok, _} <- processor.save(image, tmp, save_opts),
            {:ok, content} <- File.read(tmp),
            :ok <- StorageWrapper.put(storage, storage_path, content) do
         {:ok, dims}
       end
-
-    _ = File.rm(tmp)
-    result
+    end)
   end
 
   @doc """

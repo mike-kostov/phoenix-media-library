@@ -29,7 +29,7 @@ defmodule PhxMediaLibrary.Downloader do
     * `:req_options`: extra options merged into the `Req` request
   """
 
-  alias PhxMediaLibrary.FileName
+  alias PhxMediaLibrary.{FileName, TempFiles}
 
   @default_total_timeout 300_000
   @default_max_redirects 5
@@ -48,8 +48,8 @@ defmodule PhxMediaLibrary.Downloader do
   @doc """
   Download `url` to a temporary file.
 
-  The caller owns the returned `path` and must delete it. On error, nothing
-  is left behind.
+  Only the user the app runs as can read the file. The caller owns the
+  returned `path` and must delete it. On error, nothing is left behind.
 
   ## Examples
 
@@ -66,19 +66,13 @@ defmodule PhxMediaLibrary.Downloader do
       System.monotonic_time(:millisecond) +
         Keyword.get(opts, :total_timeout, @default_total_timeout)
 
-    temp_path =
-      Path.join(System.tmp_dir!(), "phx_media_download_#{:erlang.unique_integer([:positive])}")
-
     max_redirects = Keyword.get(opts, :max_redirects, @default_max_redirects)
 
-    case follow(url, opts, temp_path, deadline, max_redirects) do
-      {:ok, final_url, headers, size} ->
-        {:ok, finalize(url, final_url, headers, size, temp_path)}
-
-      {:error, _} = error ->
-        File.rm(temp_path)
-        error
-    end
+    TempFiles.create_file(fn temp_path ->
+      with {:ok, final_url, headers, size} <-
+             follow(url, opts, temp_path, deadline, max_redirects),
+           do: {:ok, finalize(url, final_url, headers, size, temp_path)}
+    end)
   end
 
   @doc """

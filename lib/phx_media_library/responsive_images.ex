@@ -1,5 +1,5 @@
 defmodule PhxMediaLibrary.ResponsiveImages do
-  alias PhxMediaLibrary.StorageWrapper
+  alias PhxMediaLibrary.{StorageWrapper, TempFiles}
 
   @moduledoc """
   Generates responsive image variants for optimal loading across devices.
@@ -349,9 +349,9 @@ defmodule PhxMediaLibrary.ResponsiveImages do
 
   # The image processor picks its encoder from the extension.
   defp store_variant(image, path, quality, processor, storage) do
-    temp_path = temp_file_path(path)
+    TempFiles.with_dir(fn dir ->
+      temp_path = Path.join(dir, "variant" <> Path.extname(path))
 
-    try do
       with {:ok, _} <-
              processor.save(
                image,
@@ -361,9 +361,7 @@ defmodule PhxMediaLibrary.ResponsiveImages do
            {:ok, content} <- File.read(temp_path) do
         StorageWrapper.put(storage, path, content)
       end
-    after
-      File.rm(temp_path)
-    end
+    end)
   end
 
   defp responsive_variant_path(media, conversion, width, ext) do
@@ -510,10 +508,4 @@ defmodule PhxMediaLibrary.ResponsiveImages do
 
   defp conversion_key(nil), do: "original"
   defp conversion_key(conversion), do: to_string(conversion)
-
-  defp temp_file_path(path) do
-    dir = System.tmp_dir!()
-    filename = Path.basename(path)
-    Path.join(dir, "phx_media_responsive_#{:erlang.unique_integer([:positive])}_#{filename}")
-  end
 end

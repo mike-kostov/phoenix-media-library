@@ -83,8 +83,7 @@ defmodule PhxMediaLibrary.InMemorySourcesTest do
   end
 
   test "temporary files are removed", %{png: png, post: post} do
-    temp_files = fn -> Path.wildcard(Path.join(System.tmp_dir!(), "phx_media_source_*")) end
-    before = temp_files.()
+    tmp = private_tmp_dir()
 
     {:ok, _} = add(post, {:binary, File.read!(png), "chart.png"})
     {:error, _} = add(post, {:binary, String.duplicate("a", 2_000), "notes.txt"}, :small_files)
@@ -93,6 +92,6 @@ defmodule PhxMediaLibrary.InMemorySourcesTest do
       add(post, {:stream, Stream.map([1, 2], fn _ -> raise "boom" end), "notes.txt"})
     end
 
-    assert temp_files.() -- before == []
+    assert File.ls!(tmp) == []
   end
 end

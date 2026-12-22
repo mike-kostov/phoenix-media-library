@@ -17,7 +17,8 @@ defmodule PhxMediaLibrary.Conversions do
     Pipeline,
     ResponsiveImages,
     StorageWrapper,
-    Telemetry
+    Telemetry,
+    TempFiles
   }
 
   require Logger
@@ -76,7 +77,7 @@ defmodule PhxMediaLibrary.Conversions do
   # placeholders alone never fail the job.
   defp run(media, conversions) do
     if DocumentRenderer.image_source?(media.mime_type) do
-      make = fn source -> in_temp_dir(&run(media, conversions, source, &1)) end
+      make = fn source -> TempFiles.with_dir(&run(media, conversions, source, &1)) end
 
       case LocalSource.with_source(media, make) do
         {changes, result} when is_list(changes) -> {changes, result}
@@ -217,7 +218,7 @@ defmodule PhxMediaLibrary.Conversions do
   @spec process_single(Media.t(), Conversion.t()) :: :ok | {:error, term()}
   def process_single(%Media{} = media, %Conversion{} = conversion) do
     LocalSource.with_source(media, fn source ->
-      in_temp_dir(&process_single(media, conversion, source, &1))
+      TempFiles.with_dir(&process_single(media, conversion, source, &1))
     end)
   end
 
@@ -423,20 +424,5 @@ defmodule PhxMediaLibrary.Conversions do
   defp local_path(dir, name, stored_path) do
     name = name |> to_string() |> URI.encode_www_form()
     Path.join(dir, name <> Path.extname(stored_path))
-  end
-
-  # Random, as integers repeat between the nodes and restarts that share a
-  # temporary folder.
-  defp in_temp_dir(fun) do
-    random = Base.url_encode64(:crypto.strong_rand_bytes(12), padding: false)
-    dir = Path.join(System.tmp_dir!(), "phx_media_job_#{random}")
-
-    with :ok <- File.mkdir(dir) do
-      try do
-        fun.(dir)
-      after
-        File.rm_rf(dir)
-      end
-    end
   end
 end

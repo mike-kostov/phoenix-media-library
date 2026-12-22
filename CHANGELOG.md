@@ -50,6 +50,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `has_media/1` or a conversion's `collections:` names one it doesn't declare.
 
 ### Fixed
+- Nodes that share a temporary folder no longer risk reading or deleting each
+  other's temporary files, which could have the same names. A processor,
+  storage, download or stream that raises or exits no longer leaves its file
+  behind there.
 - Custom properties can no longer set `avif`, which names the media's AVIF
   file: `update_custom_properties/2` accepted it, and deleting the media then
   deleted whatever file it named. `with_custom_properties/2`,
@@ -85,6 +89,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   logs a warning if none comes.
 
 ### Security
+- The library's temporary files can be read only by the user your app runs
+  as. While an upload was processed, its copies in the system's temporary
+  folder could be read by every account on the server. Plug 1.21 does the
+  same for files posted in a form. Stored files keep their permissions.
 - Run `mix hex.audit` in your app and update what it reports. Many of the
   packages this library uses have published security fixes since 0.10.1. If
   you store files on S3, update `ex_aws` and `ex_aws_s3`. The lock file this
