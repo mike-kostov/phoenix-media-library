@@ -66,21 +66,6 @@ defmodule PhxMediaLibrary.ReuseJobFilesTest do
     %{jpeg: jpeg, tmp: tmp, post: create_test_post()}
   end
 
-  # Other tests leave files in the system's.
-  defp private_tmp_dir do
-    previous = System.get_env("TMPDIR")
-    dir = Path.join(System.tmp_dir!(), "reuse_job_files_#{Ecto.UUID.generate()}")
-    File.mkdir!(dir)
-    System.put_env("TMPDIR", dir)
-
-    on_exit(fn ->
-      if previous, do: System.put_env("TMPDIR", previous), else: System.delete_env("TMPDIR")
-      File.rm_rf!(dir)
-    end)
-
-    dir
-  end
-
   defp add(post, path, collection) do
     {:ok, media} =
       post
@@ -185,8 +170,8 @@ defmodule PhxMediaLibrary.ReuseJobFilesTest do
     process(media)
 
     assert_received {:folders, names}
-    assert ["phx_media_job_" <> random] = Enum.filter(names, &(&1 =~ "phx_media_job_"))
-    assert random =~ ~r/^[\w-]{16}$/
+    assert names != []
+    for name <- names, do: assert(name =~ ~r/^phx_media_[\w-]{16}$/)
   end
 
   test "a job that fails leaves no temporary files", %{jpeg: jpeg, post: post, tmp: tmp} do

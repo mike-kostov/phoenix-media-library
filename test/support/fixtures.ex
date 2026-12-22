@@ -183,4 +183,22 @@ defmodule PhxMediaLibrary.Fixtures do
 
     {dir, on_cleanup}
   end
+
+  @doc """
+  A temporary folder of the test's own instead of the system's, where other
+  tests leave files.
+  """
+  def private_tmp_dir do
+    previous = System.get_env("TMPDIR")
+    dir = Path.join(System.tmp_dir!(), "private_tmp_#{Ecto.UUID.generate()}")
+    File.mkdir!(dir)
+    System.put_env("TMPDIR", dir)
+
+    ExUnit.Callbacks.on_exit(fn ->
+      if previous, do: System.put_env("TMPDIR", previous), else: System.delete_env("TMPDIR")
+      File.rm_rf!(dir)
+    end)
+
+    dir
+  end
 end

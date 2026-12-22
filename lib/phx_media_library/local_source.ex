@@ -10,7 +10,14 @@ defmodule PhxMediaLibrary.LocalSource do
       PhxMediaLibrary.LocalSource.with_path(media, :thumb, fn path -> Image.open(path) end)
   """
 
-  alias PhxMediaLibrary.{Config, DocumentRenderer, Media, PathGenerator, StorageWrapper}
+  alias PhxMediaLibrary.{
+    Config,
+    DocumentRenderer,
+    Media,
+    PathGenerator,
+    StorageWrapper,
+    TempFiles
+  }
 
   # The rendered first page of a PDF: big enough for any conversion.
   @document_page_size 2048
@@ -95,19 +102,17 @@ defmodule PhxMediaLibrary.LocalSource do
         when result: term()
   def as_image(path, mime_type, fun) when is_function(fun, 1) do
     if DocumentRenderer.renderable?(mime_type) do
-      page =
-        Path.join(System.tmp_dir!(), "phx_media_page_#{:erlang.unique_integer([:positive])}.png")
-
-      try do
-        with :ok <-
-               Config.document_renderer().render_first_page(path, page, size: @document_page_size),
-             do: fun.(page)
-      after
-        File.rm(page)
-      end
+      TempFiles.with_dir(&with_first_page(path, Path.join(&1, "page.png"), fun))
     else
       fun.(path)
     end
+  end
+
+  defp with_first_page(document, page, fun) do
+    renderer = Config.document_renderer()
+
+    with :ok <- renderer.render_first_page(document, page, size: @document_page_size),
+         do: fun.(page)
   end
 
   @doc """
@@ -136,17 +141,11 @@ defmodule PhxMediaLibrary.LocalSource do
 
   defp with_fetched_copy(storage, relative, fun) do
     with {:ok, content} <- StorageWrapper.get(storage, relative) do
-      temp_path =
-        Path.join(
-          System.tmp_dir!(),
-          "phx_media_source_#{:erlang.unique_integer([:positive])}#{Path.extname(relative)}"
-        )
-
-      try do
-        with :ok <- File.write(temp_path, content), do: fun.(temp_path)
-      after
-        File.rm(temp_path)
-      end
+      name = "source" <> Path.extname(relative)
+      TempFiles.with_dir(&with_written(Path.join(&1, name), content, fun))
     end
   end
+
+  defp with_written(path, content, fun),
+    do: with(:ok <- File.write(path, content), do: fun.(path))
 end

@@ -29,6 +29,7 @@ defmodule PhxMediaLibrary.MediaAdder do
     Pipeline,
     StorageWrapper,
     Telemetry,
+    TempFiles,
     UrlGenerator
   }
 
@@ -364,37 +365,29 @@ defmodule PhxMediaLibrary.MediaAdder do
   # add, like downloads), so the rest of the upload reads a path. A stream
   # stops at the collection's max_size instead of filling the disk.
   defp write_temp(chunks, filename, max_size) do
-    path = Path.join(System.tmp_dir!(), "phx_media_source_#{:erlang.unique_integer([:positive])}")
+    TempFiles.create_file(fn path ->
+      write = &write_chunks(&1, chunks, max_size)
 
-    case open_and_write(path, chunks, max_size) do
-      {:ok, {:ok, size}} ->
-        filename = FileName.safe(filename)
+      case File.open(path, [:write, :binary], write) do
+        {:ok, {:ok, size}} ->
+          filename = FileName.safe(filename)
 
-        {:ok,
-         %{
-           path: path,
-           filename: filename,
-           mime_type: MIME.from_path(filename),
-           size: size,
-           temp: true
-         }}
+          {:ok,
+           %{
+             path: path,
+             filename: filename,
+             mime_type: MIME.from_path(filename),
+             size: size,
+             temp: true
+           }}
 
-      {:ok, error} ->
-        File.rm(path)
-        error
+        {:ok, error} ->
+          error
 
-      error ->
-        error
-    end
-  end
-
-  # A stream that raises leaves no temporary file behind.
-  defp open_and_write(path, chunks, max_size) do
-    File.open(path, [:write, :binary], &write_chunks(&1, chunks, max_size))
-  rescue
-    e ->
-      File.rm(path)
-      reraise e, __STACKTRACE__
+        error ->
+          error
+      end
+    end)
   end
 
   defp write_chunks(file, chunks, max_size) do
