@@ -1,6 +1,6 @@
 # Spec 03: Bulk delete
 
-Status: in progress, asked for by Mike on 2026-12-22.
+Status: done for 0.11.0, asked for by Mike on 2026-12-22.
 
 Deleting one media item sends a request per file: 25 for a photo with
 three conversions and responsive variants. S3 deletes up to 1,000 keys in

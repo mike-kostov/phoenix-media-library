@@ -1,6 +1,6 @@
 # Spec 04: Reuse local files while processing
 
-Status: in progress, asked for by Mike on 2026-12-22.
+Status: done for 0.11.0, asked for by Mike on 2026-12-22.
 
 On remote storage, uploads and jobs download files they have just made or
 already hold: an upload its original, a job the original twice and every

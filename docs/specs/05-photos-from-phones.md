@@ -1,6 +1,6 @@
 # Spec 05: Photos and videos from phones
 
-Status: in progress, asked for by Mike on 2026-12-22 after a comparison with
+Status: done for 0.11.0, asked for by Mike on 2026-12-22 after a comparison with
 other media libraries.
 
 A phone stores a portrait photo or video lying on its side, with a note that
