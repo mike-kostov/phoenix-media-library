@@ -676,7 +676,7 @@ defmodule PhxMediaLibrary do
   Delete all media in a collection for a model.
 
   Deletes files from storage for each item, then removes all matching
-  database records in a single query. This is significantly more efficient
+  database records together. This is significantly more efficient
   than deleting one-by-one for large collections.
 
   ## Examples
@@ -687,7 +687,10 @@ defmodule PhxMediaLibrary do
   @spec clear_collection(Ecto.Schema.t(), atom()) ::
           {:ok, non_neg_integer()} | {:error, term()}
   def clear_collection(model, collection_name) do
-    media_items = get_media(model, collection_name)
+    # Read from the database, never from a preload, which may be stale or
+    # filtered.
+    rows = media_query(model, collection_name)
+    media_items = Config.repo().all(rows)
 
     if Media.soft_deletes_enabled?() do
       # Soft-delete: set deleted_at on all items
@@ -697,11 +700,8 @@ defmodule PhxMediaLibrary do
         [:phx_media_library, :batch],
         %{operation: :clear_collection, count: length(media_items), soft: true},
         fn ->
-          {count, _} =
-            model
-            |> media_query(collection_name)
-            |> exclude(:order_by)
-            |> Config.repo().update_all(set: [deleted_at: now])
+          count =
+            on_rows_of(rows, media_items, &Config.repo().update_all(&1, set: [deleted_at: now]))
 
           {{:ok, count}, %{operation: :clear_collection, count: count, soft: true}}
         end
@@ -714,12 +714,8 @@ defmodule PhxMediaLibrary do
           # Delete files from storage for each item
           Enum.each(media_items, &Media.delete_files/1)
 
-          # Delete all matching records in a single query
-          {count, _} =
-            model
-            |> media_query(collection_name)
-            |> exclude(:order_by)
-            |> Config.repo().delete_all()
+          # Then the records
+          count = on_rows_of(rows, media_items, &Config.repo().delete_all(&1))
 
           {{:ok, count}, %{operation: :clear_collection, count: count}}
         end
@@ -727,11 +723,27 @@ defmodule PhxMediaLibrary do
     end
   end
 
+  # Runs `fun` on the rows of `media_items` only, so a row added since they
+  # were read keeps its files. Matched by uuid: a row moved since keeps its id
+  # and gets a new uuid with its new files. In chunks, as SQLite takes at most
+  # 32,766 parameters.
+  defp on_rows_of(rows, media_items, fun) do
+    rows = exclude(rows, :order_by)
+
+    media_items
+    |> Enum.chunk_every(1_000)
+    |> Enum.reduce(0, fn chunk, total ->
+      uuids = Enum.map(chunk, & &1.uuid)
+      {count, _} = rows |> where([m], m.uuid in ^uuids) |> fun.()
+      total + count
+    end)
+  end
+
   @doc """
   Delete all media for a model.
 
   Deletes files from storage for each item, then removes all matching
-  database records in a single query.
+  database records together.
 
   ## Examples
 
@@ -740,7 +752,9 @@ defmodule PhxMediaLibrary do
   """
   @spec clear_media(Ecto.Schema.t()) :: {:ok, non_neg_integer()} | {:error, term()}
   def clear_media(model) do
-    media_items = get_media(model)
+    # From the database, as in clear_collection/2.
+    rows = media_query(model)
+    media_items = Config.repo().all(rows)
 
     if Media.soft_deletes_enabled?() do
       now = DateTime.utc_now() |> DateTime.truncate(:second)
@@ -749,11 +763,8 @@ defmodule PhxMediaLibrary do
         [:phx_media_library, :batch],
         %{operation: :clear_media, count: length(media_items), soft: true},
         fn ->
-          {count, _} =
-            model
-            |> media_query()
-            |> exclude(:order_by)
-            |> Config.repo().update_all(set: [deleted_at: now])
+          count =
+            on_rows_of(rows, media_items, &Config.repo().update_all(&1, set: [deleted_at: now]))
 
           {{:ok, count}, %{operation: :clear_media, count: count, soft: true}}
         end
@@ -766,12 +777,8 @@ defmodule PhxMediaLibrary do
           # Delete files from storage for each item
           Enum.each(media_items, &Media.delete_files/1)
 
-          # Delete all matching records in a single query
-          {count, _} =
-            model
-            |> media_query()
-            |> exclude(:order_by)
-            |> Config.repo().delete_all()
+          # Then the records
+          count = on_rows_of(rows, media_items, &Config.repo().delete_all(&1))
 
           {{:ok, count}, %{operation: :clear_media, count: count}}
         end
