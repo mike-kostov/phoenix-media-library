@@ -21,5 +21,5 @@ Acceptance criteria:
    replaced files behind.
 
 Out of scope: the uploaded file itself. It is stored as it came, with
-everything in it, and is served where there is no WebP or AVIF. Whether the
+everything in it, and is served where there is no WebP. Whether the
 library should clean it is Mike's decision.

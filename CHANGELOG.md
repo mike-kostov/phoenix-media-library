@@ -29,6 +29,8 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
   changed some functions.
 
 ### Changed
+- `media.metadata["exif"]` no longer has the photo's GPS position. An app
+  that needs it can read it with its own `metadata_extractor`.
 - Uploads and background jobs on S3 download less. An upload no longer
   fetches the original it has just stored to make its responsive variants,
   and a job fetches the original once instead of also fetching back every

@@ -74,7 +74,7 @@ defmodule PhxMediaLibrary.Pipeline do
     case MetadataExtractor.extract_metadata(path, media.mime_type) do
       {:ok, metadata} when map_size(metadata) > 0 ->
         changes = changes.(media, metadata)
-        old = media.metadata || %{}
+        old = without_position(media.metadata)
         update(media, Keyword.update!(changes, :metadata, &Map.merge(old, &1)))
 
       {:ok, _empty} ->
@@ -102,6 +102,12 @@ defmodule PhxMediaLibrary.Pipeline do
   end
 
   defp from_webp(_media, metadata), do: [metadata: metadata]
+
+  # Extracted before 0.11, when EXIF kept the GPS position.
+  defp without_position(%{"exif" => %{"gps" => _}} = metadata),
+    do: Map.update!(metadata, "exif", &Map.delete(&1, "gps"))
+
+  defp without_position(metadata), do: metadata || %{}
 
   @doc """
   Generate the served WebP from the original, using the collection's WebP

@@ -22,7 +22,8 @@ defmodule PhxMediaLibrary.MetadataExtractor.Default do
     orientation is applied
   - `"format"`: detected format string (e.g. `"jpeg"`, `"png"`, `"webp"`)
   - `"has_alpha"`: boolean, whether the image has an alpha channel
-  - `"exif"`: map of EXIF data (when present in the file)
+  - `"exif"`: map of EXIF data (when present in the file), without the GPS
+    position
 
   ### Audio / Video
 
@@ -98,13 +99,15 @@ defmodule PhxMediaLibrary.MetadataExtractor.Default do
 
     # EXIF is best-effort: a value we can't read or sanitize drops the
     # "exif" key only, keeping the dimensions already extracted.
+    # Where the photo was taken is left out: apps hand `metadata` to pages
+    # and APIs, and nobody uploading a photo expects that.
     defp maybe_put_exif(metadata, image) do
-      case Image.exif(image) do
-        {:ok, exif} when is_map(exif) and map_size(exif) > 0 ->
-          Map.put(metadata, "exif", sanitize_exif(exif))
-
-        _ ->
-          metadata
+      with {:ok, exif} when is_map(exif) <- Image.exif(image),
+           exif = Map.delete(exif, :gps),
+           true <- map_size(exif) > 0 do
+        Map.put(metadata, "exif", sanitize_exif(exif))
+      else
+        _ -> metadata
       end
     rescue
       _ -> metadata
