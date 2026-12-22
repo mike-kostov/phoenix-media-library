@@ -761,7 +761,7 @@ defmodule PhxMediaLibrary.HasMediaDSLTest do
     test "open/1 returns no_image_processor error" do
       assert {:error, {:no_image_processor, message}} = Null.open("/some/path.jpg")
       assert message =~ "No image processor is available"
-      assert message =~ "{:image, \"~> 0.54\"}"
+      assert message =~ "{:image, \"~> 1.3\"}"
     end
 
     test "apply_conversion/2 returns no_image_processor error" do

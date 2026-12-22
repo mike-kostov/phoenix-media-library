@@ -205,7 +205,7 @@ defmodule PhxMediaLibrary.Doctor.CLI do
       info(
         io,
         "#{yellow("!")} No image library: #{images} image(s) stored as uploaded, without WebP, " <>
-          "AVIF, sizes, conversions or placeholders. Add {:image, \"~> 0.63\"} to your deps."
+          "AVIF, sizes, conversions or placeholders. Add {:image, \"~> 1.3\"} to your deps."
       )
     end
   end

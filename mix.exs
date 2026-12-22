@@ -25,7 +25,7 @@ defmodule PhxMediaLibrary.MixProject do
     [
       app: :phx_media_library,
       version: @version,
-      elixir: "~> 1.15",
+      elixir: "~> 1.17",
       elixirc_paths: elixirc_paths(Mix.env()),
       # DB=sqlite runs the suite on SQLite (spec 02, F10), in its own build.
       build_path: if(System.get_env("DB") == "sqlite", do: "_build_sqlite", else: "_build"),
