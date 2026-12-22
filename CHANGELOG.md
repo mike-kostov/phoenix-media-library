@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `:queued`. If the job can't read the original and has more than a
   placeholder to make, it fails and can be retried, instead of ending as
   `:done` without them.
+- `clear_collection/2` and `clear_media/1` no longer leave files in storage
+  when the record has media preloaded. They deleted every row but only the
+  files of the preloaded media, so files uploaded after the preload, or left
+  out by its query, stayed. Both now read the rows from the database.
 
 ## [0.10.1] - 2026-11-07
 

@@ -55,16 +55,16 @@ end
 # Delete a single media item (removes files from storage too)
 PhxMediaLibrary.delete(media)
 
-# Clear all media in a collection (batch-optimized, single DELETE query)
+# Clear all media in a collection (rows are deleted in batches)
 {:ok, count} = PhxMediaLibrary.clear_collection(post, :images)
 
 # Clear all media for a model (batch-optimized)
 {:ok, count} = PhxMediaLibrary.clear_media(post)
 ```
 
-Both `clear_collection/2` and `clear_media/1` delete files from storage for
-each item, then remove all matching database records in a single `DELETE` query
-(avoiding N+1).
+Both `clear_collection/2` and `clear_media/1` read the items from the database,
+delete their files from storage, then remove those records with one `DELETE`
+query per 1,000 items (avoiding N+1).
 
 ## Importing many media
 
