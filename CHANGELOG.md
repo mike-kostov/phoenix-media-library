@@ -16,8 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every name you use, also in models that declared none. Media already stored
   under other names can still be read, moved and deleted, but not shown in
   `MediaLive`, which also uploads.
-- **Requires Elixir 1.17 or later**, up from 1.15. The current versions of
-  `image`, `oban` and `ex_aws` already need it.
+- **Requires Elixir 1.20 or later**, up from 1.15, and so Erlang/OTP 27 or
+  later.
 - **Requires `image` 1.3 or later**, up from 0.73, if your app uses it. Set
   `{:image, "~> 1.3"}` in your `mix.exs`. Conversions look the same as before.
   Cropped ones no longer carry the photo's EXIF thumbnail, which still showed
@@ -87,8 +87,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 - Run `mix hex.audit` in your app and update what it reports. Many of the
   packages this library uses have published security fixes since 0.10.1. If
-  you store files on S3, update `ex_aws` and `ex_aws_s3`; the current
-  `ex_aws` needs OTP 27. The lock file this
+  you store files on S3, update `ex_aws` and `ex_aws_s3`. The lock file this
   library is tested with has no advisories left, with ex_aws 2.8.3, ex_aws_s3
   2.6.1, plug 1.21.0, phoenix 1.8.19, phoenix_live_view 1.2.18, postgrex
   0.23.1, db_connection 2.10.3, decimal 3.2.1, mint 1.12.1 and hpax 1.1.1.
