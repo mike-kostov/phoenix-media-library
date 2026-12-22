@@ -29,6 +29,9 @@ media_collections do
   # Disable content-type verification (enabled by default)
   collection :misc, verify_content_type: false
 
+  # Store images as they came, GPS position and all (removed by default)
+  collection :archive, strip_metadata: false
+
   # Custom storage disk
   collection :backups, disk: :s3
 
@@ -308,15 +311,49 @@ that says how to turn it, and adds the camera, the time and the GPS position.
   `width` and `height` are those of the photo as shown.
 - Conversions, WebP, AVIF, responsive variants and placeholders carry no
   EXIF, XMP or IPTC. Only a color profile the photo needs is kept.
-- `media.metadata["exif"]` has the EXIF without the GPS position.
+- The uploaded image itself is stored without them too. The picture's bytes
+  are copied, not compressed again, so it looks exactly the same.
+- `media.metadata["exif"]` keeps the EXIF, without the GPS position.
 
-> **The uploaded file is stored as it came, position included.** Without
-> `webp: true` it is what `PhxMediaLibrary.url/1` returns, also when there is
-> an AVIF, so turn WebP on for a public collection of users' photos. WebP and
-> AVIF uploads get no WebP and are served as they came: leave `image/webp`
-> and `image/avif` out of `accepts:` there. The original can still be
-> downloaded by anyone who has or guesses its URL;
-> `webp: [keep_original: false]` deletes it once everything is made from it.
+`strip_metadata:` changes what is removed from the uploaded image, for the
+whole app or for one collection:
+
+```elixir
+config :phx_media_library, strip_metadata: [:gps, :metadata]
+
+collection :archive, strip_metadata: false
+```
+
+| Value | Removed from the uploaded image |
+|---|---|
+| `true` (default) or `:all` | All EXIF, except how the photo is turned, and all of `:metadata` |
+| `:metadata` | What editors such as Photoshop leave: XMP, IPTC, comments, content credentials. **EXIF stays, GPS position included** |
+| `:gps` | The GPS position, in EXIF and XMP |
+| `[:gps, :metadata]` | Both. The camera and the date stay |
+| `false` | Nothing |
+
+The color profile always stays. The video of a motion photo is removed with
+every value but `false`, as it holds a position too. The HDR gain map of a
+JPEG is removed with every value but `:gps` and `false`, so such a photo is
+shown without HDR; that of a HEIC stays, as does its depth map, without the
+metadata that some viewers need to use them. The size and checksum of the media are those of the
+stored file.
+
+> **Only JPEG, PNG, WebP, AVIF and HEIC are cleaned.** GIF, TIFF, videos,
+> PDFs and other files are stored as they came, and a phone video can hold a
+> GPS position. A damaged image that can't be cleaned is stored as it came
+> too, with a warning in the log. Only metadata is removed: a place written
+> on the picture, or in the name of the file, stays.
+
+Images stored before 0.11, or before you changed the setting, stay as they
+are until you clean them. That replaces the files and can't be undone. Media
+in the trash is left out, and copies that a CDN, a browser or a versioned
+bucket keeps aren't touched:
+
+```bash
+mix phx_media_library.doctor --rebuild --only originals --dry-run
+mix phx_media_library.doctor --rebuild --only originals
+```
 
 ### Triggering conversions explicitly
 

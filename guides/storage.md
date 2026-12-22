@@ -307,7 +307,10 @@ object that fails is deleted and the call returns `{:error, reason}`; a
 missing one returns `{:error, :not_found}`.
 
 An image is also downloaded once, to check its dimensions and extract its
-metadata, so give image collections a `max_size`. The background job then
+metadata, so give image collections a `max_size`. If it has metadata to
+remove (`strip_metadata:`), the object is replaced, and the size and checksum
+of the media are the new ones; until this call, the bucket holds the file as
+it was sent, position included. The background job then
 makes everything the collection asks for, WebP and variants included. Other
 files are not downloaded: a video sent this way has no poster or duration.
 The original stays in storage even with `webp: [keep_original: false]`.

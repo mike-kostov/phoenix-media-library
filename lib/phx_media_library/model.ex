@@ -182,6 +182,21 @@ defmodule PhxMediaLibrary.Model do
     copy_settings(target, collection_name, :avif, &Config.resolve_avif/1)
   end
 
+  @doc """
+  What is removed from the images uploaded to a collection: its
+  `strip_metadata:`, else the global one (see
+  `PhxMediaLibrary.Config.strip_metadata/1`).
+
+  ## Examples
+
+      PhxMediaLibrary.Model.strip_metadata(post, :photos)
+      #=> [:exif, :metadata]
+
+  """
+  @spec strip_metadata(target(), atom() | String.t()) :: [:exif | :gps | :metadata]
+  def strip_metadata(target, collection_name),
+    do: target |> override(collection_name, :strip_metadata) |> Config.strip_metadata()
+
   # The original's WebP and AVIF copies: an explicit formats: list (the
   # collection's, else the global one) turns on the copy in each format it
   # lists, so the original's variants come in those formats too (spec 02,

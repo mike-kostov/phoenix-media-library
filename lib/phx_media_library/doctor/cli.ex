@@ -297,6 +297,7 @@ defmodule PhxMediaLibrary.Doctor.CLI do
   end
 
   defp rebuild_target("metadata"), do: :metadata
+  defp rebuild_target("originals"), do: :originals
   defp rebuild_target("videos"), do: :videos
   defp rebuild_target("conversions"), do: :conversions
   defp rebuild_target("webp"), do: :webp
@@ -308,7 +309,7 @@ defmodule PhxMediaLibrary.Doctor.CLI do
     do:
       throw(
         {:usage,
-         "--only accepts metadata, conversions, webp, avif, responsive, placeholders, videos; " <>
+         "--only accepts metadata, conversions, webp, avif, responsive, placeholders, originals, videos; " <>
            "got #{inspect(other)}"}
       )
 

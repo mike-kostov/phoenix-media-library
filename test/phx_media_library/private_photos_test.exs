@@ -35,8 +35,9 @@ defmodule PhxMediaLibrary.PrivatePhotosTest do
     end
   end
 
-  test "the original stays as it was uploaded", %{post: post, photo: photo} do
-    media = add(post, photo, :images)
+  test "strip_metadata: false stores the original as it was uploaded", context do
+    %{post: post, photo: photo} = context
+    media = add(post, photo, :as_uploaded)
     storage = Config.storage_adapter(media.disk)
 
     assert StorageWrapper.get(storage, PathGenerator.relative_path(media, nil)) ==

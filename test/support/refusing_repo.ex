@@ -9,6 +9,13 @@ defmodule PhxMediaLibrary.RefusingRepo do
 
   def insert(_changeset, _opts \\ []), do: {:error, :refused}
   def update(_changeset, _opts \\ []), do: {:error, :refused}
+
+  def transaction(fun, opts \\ []) do
+    send(self(), {:transaction, opts})
+    TestRepo.transaction(fun, opts)
+  end
+
+  def rollback(reason), do: TestRepo.rollback(reason)
   def __adapter__, do: TestRepo.__adapter__()
   def get(queryable, id, opts \\ []), do: TestRepo.get(queryable, id, opts)
   def get!(queryable, id, opts \\ []), do: TestRepo.get!(queryable, id, opts)

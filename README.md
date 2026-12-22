@@ -187,7 +187,7 @@ uploader.
 | **WebP & HEIC** | Conversions are WebP; `webp: true` also transcodes raster and HEIC originals to WebP and serves them |
 | **File naming** | `:semantic` (default), `:slug` or `:random` stored names; the uploaded name kept for alt text and downloads |
 | **Metadata** | Dimensions, EXIF, format and type stored in a `metadata` JSON field |
-| **Phone photos** | Turned upright, with the size shown; the files made from them carry no GPS position, camera data or XMP |
+| **Phone photos** | Turned upright, with the size shown; JPEG, PNG, WebP, AVIF and HEIC uploads stored without GPS position, camera data or XMP (`strip_metadata:`) |
 | **Signed and download URLs** | Expiring URLs on disk and S3; downloads keep the uploaded name, with a UTF-8 `filename*` |
 | **Bulk import** | `import_media/2`: thousands of files across records and collections, rows in batches, derivatives in the background |
 | **Any source** | Paths, uploads, `{:binary, ...}`, `{:base64, ...}` (data URIs too) and `{:stream, ...}`, all checked like uploads |
@@ -195,7 +195,7 @@ uploader.
 | **Databases** | PostgreSQL and SQLite (`ecto_sqlite3`), the whole suite run on both |
 | **Storage** | Local disk, S3 and S3-compatible services (Cloudflare R2, Google Cloud Storage, MinIO), in-memory for tests, or your own adapter |
 | **Direct S3 uploads** | `presigned_upload/3` + `complete_external_upload/4`, POST or PUT per provider, limits checked on completion |
-| **Streaming** | Files go to storage in 64 KB chunks, never whole in memory; downloads stream with `send_file` |
+| **Streaming** | Files go to storage in 64 KB chunks; only an image is read whole, to remove its metadata. Downloads stream with `send_file` |
 | **Async processing** | Task (default), Oban or inline; conversions and placeholders run in the background, and `Media.processing_status/1` says whether they are queued, running, done or failed |
 | **LiveView** | `<.media_upload>` and `<.media_gallery>` components, `LiveUpload` helpers with partial-failure results |
 | **View helpers** | `<.media_img>`, `<.responsive_img>`, `<.picture>` and `<.media_figure>` (image with caption) |

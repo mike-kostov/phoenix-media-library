@@ -48,6 +48,38 @@ defmodule PhxMediaLibrary.Storage.S3Test do
       assert {:ok, ""} = S3.get(path, s3)
     end
 
+    test "a photo sent straight to the bucket keeps its type when it is cleaned", context do
+      %{s3: s3} = context
+      post = create_test_post()
+      photo = create_phone_photo()
+      on_exit(fn -> File.rm(photo) end)
+      key = "posts/#{post.id}/#{Ecto.UUID.generate()}/photo.jpg"
+      :ok = S3.put(key, File.read!(photo), s3)
+
+      disks = Application.get_env(:phx_media_library, :disks)
+      s3_disk = [cleaned: [adapter: S3, cache_control: "max-age=60"] ++ s3]
+      Application.put_env(:phx_media_library, :disks, disks ++ s3_disk)
+      on_exit(fn -> Application.put_env(:phx_media_library, :disks, disks) end)
+
+      assert {:ok, media} =
+               PhxMediaLibrary.complete_external_upload(post, :images, key,
+                 filename: "photo.jpg",
+                 disk: :cleaned
+               )
+
+      assert media.size < File.stat!(photo).size
+      assert_type(key, s3, media.size, "image/jpeg", "max-age=60")
+
+      # As it was sent, for the doctor to clean.
+      :ok = S3.put(key, File.read!(photo), s3)
+      sent = PhxMediaLibrary.Pipeline.describe(File.read!(photo))
+      {:ok, media} = PhxMediaLibrary.Media.save_changes(media, sent)
+      assert_type(key, s3, media.size, "application/octet-stream", nil)
+
+      assert {:ok, media} = PhxMediaLibrary.Pipeline.strip_original(media)
+      assert_type(key, s3, media.size, "image/jpeg", "max-age=60")
+    end
+
     test "uploads send no ACL unless the disk sets one", %{prefix: prefix, s3: s3} do
       PhxMediaLibrary.RecordingS3Client.record_to(self())
       on_exit(fn -> PhxMediaLibrary.RecordingS3Client.record_to(nil) end)
@@ -175,6 +207,16 @@ defmodule PhxMediaLibrary.Storage.S3Test do
       assert Req.put!(url, body: "plain notes", headers: headers, retry: false).status == 200
       assert_completes(post, key, s3)
     end
+  end
+
+  defp assert_type(key, s3, size, type, cache_control) do
+    {:ok, %{headers: headers}} =
+      s3[:bucket] |> ExAws.S3.head_object(key) |> ExAws.request(Ministack.ex_aws_config(s3))
+
+    headers = Map.new(headers, fn {name, value} -> {String.downcase(name), value} end)
+    assert List.wrap(headers["content-length"]) == ["#{size}"]
+    assert List.wrap(headers["content-type"]) == [type]
+    assert List.wrap(headers["cache-control"]) == List.wrap(cache_control)
   end
 
   defp assert_completes(post, key, s3) do

@@ -49,6 +49,10 @@ defmodule PhxMediaLibrary.Collection do
     variants, in priority order: `[:avif, :webp]`, or with options,
     `[avif: [quality: 50], webp: [quality: 80]]`. `nil` (default) uses
     `config :phx_media_library, :formats`. See `PhxMediaLibrary.Model.formats/4`.
+  - `:strip_metadata`: what is removed from the uploaded image itself: `true`
+    or `:all`, `:metadata`, `:gps`, a list of these, or `false`. `nil`
+    (default) uses `config :phx_media_library, :strip_metadata` (`true` unless
+    configured). See `PhxMediaLibrary.Config.strip_metadata/1`.
 
   """
 
@@ -72,7 +76,8 @@ defmodule PhxMediaLibrary.Collection do
     :avif,
     :responsive,
     :placeholder,
-    :formats
+    :formats,
+    :strip_metadata
   ]
 
   @type override :: boolean() | keyword() | nil
@@ -97,7 +102,8 @@ defmodule PhxMediaLibrary.Collection do
           avif: override(),
           responsive: override(),
           placeholder: :blur | :color | false | keyword() | nil,
-          formats: PhxMediaLibrary.Config.formats() | nil
+          formats: PhxMediaLibrary.Config.formats() | nil,
+          strip_metadata: boolean() | :all | :metadata | :gps | [:all | :metadata | :gps] | nil
         }
 
   @doc """
@@ -121,6 +127,7 @@ defmodule PhxMediaLibrary.Collection do
   - `:responsive` - Responsive-images override: `true`/`false`/keyword, merged over global (default: inherit)
   - `:placeholder` - `:blur`, `:color`, `false` or `[size: px]` (default: global `:placeholder`, else `:blur` at 32px)
   - `:formats` - Formats of conversions and variants, in priority order (default: global `:formats`, else `[:webp]`)
+  - `:strip_metadata` - `true`, `:all`, `:metadata`, `:gps`, a list of these, or `false` (default: global `:strip_metadata`, else `true`)
 
   ## Examples
 
@@ -164,8 +171,19 @@ defmodule PhxMediaLibrary.Collection do
       avif: Keyword.get(opts, :avif),
       responsive: Keyword.get(opts, :responsive),
       placeholder: Keyword.get(opts, :placeholder),
-      formats: formats(name, opts)
+      formats: formats(name, opts),
+      strip_metadata: strip_metadata(name, opts)
     }
+  end
+
+  # Checked here, so a typo doesn't wait for the first upload.
+  defp strip_metadata(name, opts) do
+    value = Keyword.get(opts, :strip_metadata)
+    if value != nil, do: PhxMediaLibrary.Config.strip_metadata(value)
+    value
+  rescue
+    e in ArgumentError ->
+      reraise ArgumentError, "collection #{inspect(name)}: " <> e.message, __STACKTRACE__
   end
 
   defp formats(name, opts) do

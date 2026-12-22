@@ -21,6 +21,4 @@ Acceptance criteria:
    replaced files behind.
 
 Out of scope: animated PNG, which libvips reads as a still image; animated
-conversions; and the uploaded file itself. That one is stored as it came,
-with everything in it, and is served where there is no WebP. Whether the
-library should clean it is Mike's decision.
+conversions; and the uploaded file itself, which spec 06 covers.
