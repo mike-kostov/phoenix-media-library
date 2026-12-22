@@ -147,6 +147,7 @@ defmodule PhxMediaLibrary.MixProject do
         "guides/telemetry.md",
         "guides/advanced.md",
         "guides/multi-tenant.md",
+        "guides/upgrading-to-0.11.md",
         "guides/upgrading-to-0.10.md",
         "guides/upgrading-to-0.9.md",
         "CHANGELOG.md"
@@ -161,6 +162,7 @@ defmodule PhxMediaLibrary.MixProject do
           "guides/telemetry.md",
           "guides/advanced.md",
           "guides/multi-tenant.md",
+          "guides/upgrading-to-0.11.md",
           "guides/upgrading-to-0.10.md",
           "guides/upgrading-to-0.9.md"
         ]
