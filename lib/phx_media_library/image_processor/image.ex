@@ -14,10 +14,24 @@ if Code.ensure_loaded?(Image) do
     @behaviour PhxMediaLibrary.ImageProcessor
 
     alias Vix.Vips.Foreign
+    alias Vix.Vips.Image, as: VipsImage
 
+    # Upright, as browsers show it: phones store a portrait photo sideways,
+    # with an EXIF orientation that says how to turn it. The sizes and files
+    # made from the image are then those of the photo as shown.
     @impl true
     def open(path) do
-      Image.open(path)
+      with {:ok, image} <- Image.open(path), do: upright(image)
+    end
+
+    defp upright(image) do
+      case VipsImage.header_value(image, "orientation") do
+        {:ok, orientation} when orientation in 2..8 ->
+          with {:ok, {upright, _flags}} <- Image.autorotate(image), do: {:ok, upright}
+
+        _upright_or_none ->
+          {:ok, image}
+      end
     end
 
     @impl true

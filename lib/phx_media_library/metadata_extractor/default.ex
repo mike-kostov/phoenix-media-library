@@ -18,8 +18,8 @@ defmodule PhxMediaLibrary.MetadataExtractor.Default do
 
   ### Images (requires `:image`)
 
-  - `"width"`: width in pixels
-  - `"height"`: height in pixels
+  - `"width"`, `"height"`: size in pixels as shown, after the EXIF
+    orientation is applied
   - `"format"`: detected format string (e.g. `"jpeg"`, `"png"`, `"webp"`)
   - `"has_alpha"`: boolean, whether the image has an alpha channel
   - `"exif"`: map of EXIF data (when present in the file)
@@ -62,11 +62,12 @@ defmodule PhxMediaLibrary.MetadataExtractor.Default do
   # ---------------------------------------------------------------------------
 
   if @image_library_available do
+    alias Vix.Vips.Image, as: VipsImage
+
     defp extract_image(file_path, base) do
       case Image.open(file_path) do
         {:ok, image} ->
-          width = Image.width(image)
-          height = Image.height(image)
+          {width, height} = shown_dimensions(image)
           has_alpha = Image.has_alpha?(image)
 
           metadata =
@@ -81,6 +82,17 @@ defmodule PhxMediaLibrary.MetadataExtractor.Default do
         {:error, _reason} ->
           # If Image can't open it (e.g. unsupported format), return base
           base
+      end
+    end
+
+    # As browsers show the image: orientations 5 to 8 turn it by a quarter,
+    # as phones do with portrait photos.
+    defp shown_dimensions(image) do
+      {width, height} = {Image.width(image), Image.height(image)}
+
+      case VipsImage.header_value(image, "orientation") do
+        {:ok, orientation} when orientation in 5..8 -> {height, width}
+        _ -> {width, height}
       end
     end
 

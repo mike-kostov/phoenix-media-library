@@ -51,8 +51,24 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
 ### Added
 - Compiling a model warns when it declares no collections, or when
   `has_media/1` or a conversion's `collections:` names one it doesn't declare.
+- `doctor --rebuild` also extracts metadata again, or alone with
+  `--only metadata`. Keys the extraction doesn't set are kept, also by
+  `--reextract`.
 
 ### Fixed
+- Portrait photos from phones, which are stored lying down with an EXIF
+  orientation, are measured and processed as they are shown. Their `width`
+  and `height` were swapped, on `<img>` too; variants were narrower than the
+  `srcset` said; `max_dimension: 100` made a 56x75 WebP instead of 75x100;
+  and the WebP needed the browser to turn it. Dimension limits compare the
+  size as shown. Media already stored needs `doctor --rebuild`.
+- Rebuilding responsive variants or conversions deletes the variants it
+  replaces, in widths the image no longer has. They stayed in storage with
+  no record of them.
+- `doctor --rebuild` makes the WebP, AVIF and variants a media item has also
+  when its collection no longer asks for them, as they are still served.
+- Responsive variants that can't be made fail the rebuild and keep the old
+  ones. The record lost them, and the rebuild counted as done.
 - Nodes that share a temporary folder no longer risk reading or deleting each
   other's temporary files, which could have the same names. A processor,
   storage, download or stream that raises or exits no longer leaves its file

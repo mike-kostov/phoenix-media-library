@@ -68,7 +68,8 @@ defmodule PhxMediaLibrary.Doctor do
     :no_files
   ]
 
-  @rebuild_targets [:webp, :avif, :conversions, :responsive, :placeholders]
+  # Metadata first: placeholders are compared with its dimensions.
+  @rebuild_targets [:metadata, :webp, :avif, :conversions, :responsive, :placeholders]
 
   @examples 5
 
@@ -140,7 +141,8 @@ defmodule PhxMediaLibrary.Doctor do
 
   - `:repairs`: issue kinds to repair, e.g. `[:missing_conversions, :missing_placeholder]`
   - `:rebuild`: derivatives to regenerate for every image: `:webp`, `:avif`,
-    `:conversions`, `:responsive`, `:placeholders`
+    `:conversions`, `:responsive`, `:placeholders`; and `:metadata`, to
+    extract again what was extracted before
   - `:conversions`: with `:rebuild` of `:conversions`, only these names
   - the filters and batching options of `check/1`
 
@@ -609,6 +611,12 @@ defmodule PhxMediaLibrary.Doctor do
 
   defp run_step(media, {:rebuild, :conversions, only}),
     do: continue(media, Pipeline.conversions(media, only: only))
+
+  # Media added without_metadata/1 stays without.
+  defp run_step(%{metadata: %{"extracted_at" => _}} = media, {:rebuild, :metadata, _}),
+    do: continue(media, Pipeline.metadata(media))
+
+  defp run_step(media, {:rebuild, :metadata, _}), do: {:ok, media}
 
   defp run_step(media, {:rebuild, :webp, _}), do: continue(media, Pipeline.webp(media))
   defp run_step(media, {:rebuild, :avif, _}), do: continue(media, Pipeline.avif(media))

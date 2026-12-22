@@ -469,6 +469,22 @@ defmodule PhxMediaLibrary.Media do
     end)
   end
 
+  @doc false
+  # The files `before` owned that `now`, the same media rebuilt, doesn't:
+  # variants in widths it no longer has, for one. The row is read again, as
+  # another process may have given it files since.
+  @spec delete_replaced_files(t(), t()) :: :ok
+  def delete_replaced_files(%__MODULE__{} = before, %__MODULE__{} = now) do
+    with [_ | _] = replaced <- owned_paths(before) -- owned_paths(now),
+         %__MODULE__{} = row <- Config.repo().get(__MODULE__, now.id) do
+      before.disk
+      |> Config.storage_adapter()
+      |> StorageWrapper.delete_many(replaced -- owned_paths(row))
+    end
+
+    :ok
+  end
+
   defp responsive_source("original"), do: nil
   defp responsive_source(conversion), do: conversion
 

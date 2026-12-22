@@ -156,8 +156,9 @@ mix phx_media_library.doctor --deep                # also verify checksums
 mix phx_media_library.doctor --id <uuid> --regenerate
 ```
 
-After changing settings, `--rebuild` regenerates derivatives that already
-exist, all or `--only conversions,webp,avif,responsive,placeholders`
+After changing settings, `--rebuild` regenerates derivatives and metadata
+that already exist, all or
+`--only metadata,conversions,webp,avif,responsive,placeholders`
 (`--conversion thumb` for one conversion). Narrow any run with `--model`,
 `--collection` or `--disk`. `--strict` exits with status 1 when it finds
 errors, for scheduled jobs.
