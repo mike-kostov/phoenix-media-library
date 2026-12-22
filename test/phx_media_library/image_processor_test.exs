@@ -3,6 +3,7 @@ defmodule PhxMediaLibrary.ImageProcessorTest do
   use ExUnit.Case, async: false
 
   alias PhxMediaLibrary.ImageProcessor.Image, as: Processor
+  alias Vix.Vips.Operation
 
   setup do
     dir =
@@ -43,5 +44,27 @@ defmodule PhxMediaLibrary.ImageProcessorTest do
       header = path |> File.read!() |> binary_part(0, 32)
       assert PhxMediaLibrary.MimeDetector.detect(header, path) == {:ok, mime}, ext
     end
+  end
+
+  test "a placeholder of a wide-gamut photo is in sRGB, without its color profile", %{dir: dir} do
+    # Phones save photos in Display P3. The profile alone is about 500 bytes.
+    {:ok, red} = Image.new(400, 300, color: [230, 60, 40])
+    {:ok, red} = Operation.copy(red, interpretation: :VIPS_INTERPRETATION_sRGB)
+    path = Path.join(dir, "p3.jpg")
+    :ok = Operation.jpegsave(red, path, profile: "p3")
+    {:ok, photo} = Processor.open(path)
+
+    assert {:ok, %{data_uri: "data:image/webp;base64," <> data}} =
+             Processor.tiny_placeholder(photo, 32)
+
+    {:ok, tiny} = data |> Base.decode64!() |> Image.from_binary()
+    {:ok, fields} = Vix.Vips.Image.header_field_names(tiny)
+    refute "icc-profile-data" in fields
+
+    # The same red is [251, 31, 16] in sRGB. Without the conversion it's duller.
+    {:ok, [r, g, b]} = Image.average(tiny)
+    assert_in_delta r, 251, 5
+    assert_in_delta g, 31, 5
+    assert_in_delta b, 16, 5
   end
 end

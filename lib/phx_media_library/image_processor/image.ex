@@ -65,10 +65,12 @@ if Code.ensure_loaded?(Image) do
 
     # A WebP without EXIF or color profile, `size` on its longest side
     # (Image.thumbnail/2): at 32px, about 260 bytes on
-    # product photos (docs/ideas/placeholders.md).
+    # product photos (docs/ideas/placeholders.md). It has to be in sRGB:
+    # `strip_metadata` keeps any other profile, which is about 500 bytes.
     @impl true
     def tiny_placeholder(image, size) do
       with {:ok, tiny} <- Image.thumbnail(image, size),
+           {:ok, tiny} <- Image.to_colorspace(tiny, :srgb),
            {:ok, buffer} <- Image.write(tiny, :memory, suffix: ".webp", strip_metadata: true) do
         {:ok,
          %{
