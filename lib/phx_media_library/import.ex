@@ -26,7 +26,7 @@ defmodule PhxMediaLibrary.Import do
 
   require Logger
 
-  alias PhxMediaLibrary.{Config, Media, MediaAdder, Model, StorageWrapper, Telemetry}
+  alias PhxMediaLibrary.{Config, Media, MediaAdder, Model, Telemetry}
 
   @default_batch_size 1_000
 
@@ -144,7 +144,7 @@ defmodule PhxMediaLibrary.Import do
         }
 
       {:error, reason} ->
-        Enum.each(stored, fn {_entry, media} -> remove_files(media) end)
+        stored |> Enum.map(fn {_entry, media} -> media end) |> Media.delete_files()
         rejected = for {entry, _media} <- stored, do: {entry, {:insert_failed, reason}}
         %{totals | failed: Enum.reverse(failed ++ rejected) ++ totals.failed}
     end
@@ -201,10 +201,5 @@ defmodule PhxMediaLibrary.Import do
     end)
 
     Enum.each(stored, fn {entry, media} -> MediaAdder.enqueue_background(entry.model, media) end)
-  end
-
-  defp remove_files(media) do
-    storage = Config.storage_adapter(media.disk)
-    Enum.each(Media.owned_paths(media), &StorageWrapper.delete(storage, &1))
   end
 end
