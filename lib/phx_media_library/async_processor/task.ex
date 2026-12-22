@@ -45,31 +45,42 @@ defmodule PhxMediaLibrary.AsyncProcessor.Task do
   end
 
   @doc false
-  # Whether the media's row became visible within `timeout` milliseconds. The
-  # uuid is compared too: a move updates an existing row and gives it a new one.
-  @spec await_commit(Media.t(), non_neg_integer(), pos_integer()) :: boolean()
-  def await_commit(%Media{} = media, timeout \\ @commit_timeout, wait \\ @first_wait) do
-    cond do
-      visible?(media) ->
+  # Whether the media's row became visible within `timeout` milliseconds.
+  @spec await_commit(Media.t(), non_neg_integer()) :: boolean()
+  def await_commit(%Media{} = media, timeout \\ @commit_timeout),
+    do: await_commit(media, System.monotonic_time(:millisecond) + timeout, @first_wait)
+
+  defp await_commit(media, deadline, wait) do
+    looked_up = look_up(media)
+    left = deadline - System.monotonic_time(:millisecond)
+
+    case looked_up do
+      :visible ->
         true
 
-      timeout <= 0 ->
-        give_up(media, "the transaction that added it rolled back, removed it, or is still open")
+      {:not_yet, _reason} when left > 0 ->
+        Process.sleep(min(wait, left))
+        await_commit(media, deadline, min(wait * 2, @longest_wait))
 
-      true ->
-        wait = min(wait, timeout)
-        Process.sleep(wait)
-        await_commit(media, timeout - wait, min(wait * 2, @longest_wait))
+      {_not_yet_or_never, reason} ->
+        give_up(media, reason)
     end
-  rescue
-    # The repo stopped answering: it is overloaded or shutting down, or a
-    # test that rolled back has ended and closed its sandbox.
-    error in [DBConnection.ConnectionError, DBConnection.OwnershipError] ->
-      give_up(media, Exception.message(error))
   end
 
-  defp visible?(%Media{id: id, uuid: uuid}),
-    do: Config.repo().exists?(from(m in Media, where: m.id == ^id and m.uuid == ^uuid))
+  # The uuid is compared too: a move updates an existing row and gives it a
+  # new one.
+  defp look_up(%Media{id: id, uuid: uuid}) do
+    if Config.repo().exists?(from(m in Media, where: m.id == ^id and m.uuid == ^uuid)),
+      do: :visible,
+      else:
+        {:not_yet,
+         "the transaction that added it rolled back, removed or moved it, or is still open"}
+  rescue
+    # No free connection right now; there may be one at the next look.
+    error in DBConnection.ConnectionError -> {:not_yet, Exception.message(error)}
+    # A test that rolled back has ended and closed its sandbox.
+    error in DBConnection.OwnershipError -> {:never, Exception.message(error)}
+  end
 
   defp give_up(media, reason) do
     Logger.warning(

@@ -10,6 +10,16 @@ defmodule PhxMediaLibrary.TaskInTransactionTest do
   alias Ecto.Adapters.SQL.Sandbox
   alias PhxMediaLibrary.{AsyncProcessor, Media, TestRepo}
 
+  # Answers as a repo with a full pool, then without the row, then with it.
+  defmodule BusyRepo do
+    def exists?(_query) do
+      looks = Process.get(__MODULE__, 0) + 1
+      Process.put(__MODULE__, looks)
+      if looks == 1, do: raise(DBConnection.ConnectionError, "request was dropped from queue")
+      looks > 2
+    end
+  end
+
   @moduletag :db
 
   setup do
@@ -95,6 +105,19 @@ defmodule PhxMediaLibrary.TaskInTransactionTest do
     log = capture_log(fn -> refute AsyncProcessor.Task.await_commit(media, 200) end)
     assert log =~ media.id
     assert log =~ "rolled back"
+  end
+
+  test "a busy pool doesn't end the wait" do
+    media = %Media{id: Ecto.UUID.generate(), uuid: Ecto.UUID.generate()}
+    Application.put_env(:phx_media_library, :repo, BusyRepo)
+    on_exit(fn -> Application.put_env(:phx_media_library, :repo, TestRepo) end)
+
+    assert capture_log(fn -> assert AsyncProcessor.Task.await_commit(media) end) == ""
+
+    # Nor does it extend it, and the warning says why.
+    Process.delete(BusyRepo)
+    log = capture_log(fn -> refute AsyncProcessor.Task.await_commit(media, 0) end)
+    assert log =~ "dropped from queue"
   end
 
   test "a repo that no longer answers ends the wait, without a crash" do
