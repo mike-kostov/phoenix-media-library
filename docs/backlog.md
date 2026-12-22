@@ -28,9 +28,6 @@ Trials on real services:
   F8 shipped without it.
 
 Testing:
-- Run the FFmpeg tests before the next release: 0.10.0 was checked
-  without FFmpeg installed, so they were skipped (the video code had not
-  changed since 0.9.0). `brew install ffmpeg`, or a container with it.
 - Postgres in a reused test container (deferred in ADR-026). For now a
   manual one, `phx-media-library-db` (README, Contributing); next, start
   it from `test_helper.exs` like Ministack.

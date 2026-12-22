@@ -22,11 +22,11 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
 - **Uploaded images are stored without their metadata** (ADR-029): the GPS
   position, camera, dates and other EXIF, and the XMP, IPTC and comments that
   editors such as Photoshop leave. The picture itself is copied bit for bit,
-  and keeps its orientation, color profile and HDR. It holds for JPEG, PNG, WebP, AVIF
-  and HEIC, also when they are imported or sent straight to storage; GIF,
-  TIFF and videos are stored as they came. `media.metadata["exif"]` still has
-  the camera and the date. The video of a motion photo goes too. The setting,
-  in the config or on a collection, is
+  and keeps its orientation, color profile and HDR. It holds for JPEG, PNG,
+  WebP, AVIF and HEIC, also when they are imported or sent straight to
+  storage; GIF, TIFF and videos are stored as they came.
+  `media.metadata["exif"]` still has the camera and the date. The video of a
+  motion photo goes too. The setting, in the config or on a collection, is
   `strip_metadata: [:gps, :exif, :editor_meta]`: take out what should stay, or
   set `false` to store files as they came. Images already stored change only
   with `doctor --rebuild --only originals`.
@@ -75,13 +75,14 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
   `--reextract`.
 
 ### Fixed
-- Files on S3 are stored with their content type. Only direct uploads
-  had one, so browsers had to guess what the others are, an SVG wasn't shown,
-  and a PDF was always downloaded. Images, videos, audio and
-  PDFs now open in the browser. Everything else is stored as an attachment:
-  opened by its URL it is downloaded, as before, so a script in an SVG or
-  HTML file doesn't run on the bucket's domain. Files already stored keep
-  their old type; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
+- Files on S3 are stored with their content type. Only direct uploads had
+  one, so browsers had to guess what the others are, an SVG wasn't shown, and
+  a PDF was always downloaded. Images, videos, audio and PDFs now open in the
+  browser. Everything else is stored as an attachment: opened by its URL it
+  is downloaded, as before, so a script in an SVG or HTML file doesn't run on
+  the bucket's domain. Files already stored keep their old type; see
+  [Upgrading to 0.11](guides/upgrading-to-0.11.md). Custom storage adapters
+  get the original's type as `:content_type` in the options of `put/3`.
 - On local disks, a file that is replaced, as `doctor --rebuild` does, is
   there in full at every moment. Someone who opened it while it was written
   got a part of it, and it stayed like that if the app stopped meanwhile.

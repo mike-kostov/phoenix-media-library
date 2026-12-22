@@ -126,7 +126,11 @@ S3, that includes `ex_aws` and `ex_aws_s3`:
 mix hex.audit
 ```
 
-Then rebuild your media once. The pictures made from phone photos had the
+The commands below are for a project with Mix. In a release, run them with
+`bin/media_doctor` and `--yes`
+([Advanced](advanced.md#check-and-repair-the-doctor)).
+
+Rebuild your media once. The pictures made from phone photos had the
 wrong sizes and still said where the photo was taken; this makes them again
 from the originals, and removes the GPS position from the records. Animated
 images are served animated again:
@@ -260,6 +264,14 @@ aws s3 cp s3://my-bucket/ s3://my-bucket/ --recursive \
   --content-type image/svg+xml --content-disposition attachment
 ```
 
+### Custom storage adapters
+
+- `put/3` gets the original's `:content_type` in its options. Files made from
+  it come without one; take it from the path with `MIME.from_path/1` if your
+  storage needs a type.
+- The optional `delete_many/2` deletes several files at once
+  ([Storage](storage.md#behaviour-callbacks)).
+
 ### Temporary files
 
 Temporary files can be read only by the user your app runs as, and have
@@ -271,5 +283,7 @@ document renderer runs as another user.
 | Feature | Where |
 |---|---|
 | `strip_metadata:`, what uploaded images keep | [Phone photos](collections-and-conversions.md#phone-photos-and-their-metadata) |
+| `doctor --rebuild --only metadata`, `originals` or `videos` | [Advanced](advanced.md#check-and-repair-the-doctor) |
 | Compile warnings for undeclared collections | [Collections & conversions](collections-and-conversions.md#collections) |
 | `delete_many/2`, an optional callback for storage adapters | [Storage](storage.md#behaviour-callbacks) |
+| `metadata["animated"]` and `Pipeline.animated?/1`, for GIF and WebP | [Animated images](#animated-images) |

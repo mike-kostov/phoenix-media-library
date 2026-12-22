@@ -1,6 +1,6 @@
 # Spec 06: Uploaded images without their metadata
 
-Status: in progress, asked for by Mike on 2026-12-22, after spec 05 left the
+Status: done for 0.11.0, asked for by Mike on 2026-12-22, after spec 05 left the
 uploaded file as it came.
 
 A phone writes into a photo where and when it was taken, and an editor such
