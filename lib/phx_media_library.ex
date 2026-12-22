@@ -783,12 +783,12 @@ defmodule PhxMediaLibrary do
   Reorder media items in a collection by a list of IDs.
 
   Sets the `order_column` for each media record according to its position
-  in the given ID list. Uses a single database transaction with individual
-  updates for correctness.
+  in the given ID list, in one transaction.
 
   IDs not present in the collection are silently ignored. Media items in
   the collection whose IDs are not in the list keep their current order
-  but are shifted after the explicitly ordered items.
+  but are shifted after the explicitly ordered items. Returns how many of the
+  given IDs were found.
 
   ## Examples
 
@@ -1182,23 +1182,46 @@ defmodule PhxMediaLibrary do
     mediable_type = Model.mediable_type(model)
     collection_str = to_string(collection_name)
 
-    Config.repo().transaction(fn ->
-      ordered_ids
-      |> Enum.with_index(1)
-      |> Enum.reduce(0, fn {id, position}, acc ->
-        {count, _} =
-          from(m in Media,
-            where: m.id == ^id,
-            where: m.mediable_type == ^mediable_type,
-            where: m.mediable_id == ^model.id,
-            where: m.collection_name == ^collection_str
-          )
-          |> Config.repo().update_all(set: [order_column: position])
+    collection =
+      from(m in Media,
+        where: m.mediable_type == ^mediable_type,
+        where: m.mediable_id == ^model.id,
+        where: m.collection_name == ^collection_str
+      )
 
-        acc + count
-      end)
+    current =
+      from(m in collection,
+        order_by: [asc: m.order_column, asc: m.inserted_at],
+        select: {m.id, m.order_column}
+      )
+
+    Config.repo().transaction(fn ->
+      # Changes nothing, but locks the rows, so two reorders run one after the
+      # other. A lock clause wouldn't work on SQLite, where a transaction that
+      # reads before it writes also fails if another write comes between.
+      from(m in collection, update: [set: [order_column: m.order_column]])
+      |> Config.repo().update_all([])
+
+      current = Config.repo().all(current)
+      positions = Map.new(current)
+
+      listed =
+        for id <- Enum.uniq(cast_ids(ordered_ids)), is_map_key(positions, id), do: id
+
+      unlisted = Enum.map(current, &elem(&1, 0)) -- listed
+
+      for {id, position} <- Enum.with_index(listed ++ unlisted, 1), positions[id] != position do
+        from(m in Media, where: m.id == ^id)
+        |> Config.repo().update_all(set: [order_column: position])
+      end
+
+      length(listed)
     end)
   end
+
+  # IDs come from the client here, so an invalid one is ignored like any
+  # other that isn't in the collection.
+  defp cast_ids(ids), do: for(id <- ids, {:ok, id} <- [Ecto.UUID.cast(id)], do: id)
 
   defp check_declared_size(size, max) when is_integer(size) and is_integer(max) and size > max,
     do: {:error, {:file_too_large, size, max}}
