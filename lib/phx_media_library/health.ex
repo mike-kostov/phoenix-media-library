@@ -104,7 +104,18 @@ defmodule PhxMediaLibrary.Health do
         drop_issue(media, original?)
       ]
       |> Enum.reject(&is_nil/1)
+      |> without_still_copies(media)
     end
+  end
+
+  # An animated image has no WebP, AVIF or variants on purpose. Asked last, as
+  # it may have to fetch the file.
+  @still_issues [:missing_webp, :missing_avif, :missing_responsive]
+
+  defp without_still_copies(issues, media) do
+    if Enum.any?(issues, &(&1 in @still_issues)) and Pipeline.animated?(media),
+      do: issues -- @still_issues,
+      else: issues
   end
 
   @doc """
@@ -331,10 +342,10 @@ defmodule PhxMediaLibrary.Health do
       do: :needs_rename
   end
 
+  # Skipped for an animated original, which stays.
   defp drop_issue(media, original?) do
-    if original? and Pipeline.webp_served?(media) and
-         not Keyword.get(Model.webp_settings(media, media.collection_name), :keep_original, true),
-       do: :original_not_dropped
+    if original? and not match?({:skip, _}, Pipeline.drop_original(media, dry_run: true)),
+      do: :original_not_dropped
   end
 
   defp image?(media), do: String.starts_with?(media.mime_type || "", "image/")

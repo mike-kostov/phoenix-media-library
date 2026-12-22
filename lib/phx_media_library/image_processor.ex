@@ -8,9 +8,9 @@ defmodule PhxMediaLibrary.ImageProcessor do
       config :phx_media_library, image_processor: MyApp.VipsProcessor
 
   The optional callbacks (`supports_format?/1`, `average_color/1`,
-  `has_alpha?/1`, `tiny_placeholder/2`) unlock AVIF detection, `:color`
-  placeholders and transparency handling; without them the library falls
-  back to safe defaults.
+  `has_alpha?/1`, `animated?/1`, `tiny_placeholder/2`) unlock AVIF detection,
+  `:color` placeholders, and transparency and animation handling; without
+  them the library falls back to safe defaults.
   """
 
   require Logger
@@ -74,7 +74,20 @@ defmodule PhxMediaLibrary.ImageProcessor do
   """
   @callback has_alpha?(image()) :: boolean()
 
-  @optional_callbacks [supports_format?: 1, average_color: 1, has_alpha?: 1, tiny_placeholder: 2]
+  @doc """
+  Whether a GIF or WebP has more than one frame. Animated images are served
+  as uploaded, without still copies. Optional: without it, images are treated
+  as still, but `keep_original: false` keeps a GIF.
+  """
+  @callback animated?(image()) :: boolean()
+
+  @optional_callbacks [
+    supports_format?: 1,
+    average_color: 1,
+    has_alpha?: 1,
+    animated?: 1,
+    tiny_placeholder: 2
+  ]
 
   @doc """
   Whether `processor` can save images in `format`; `true` for processors

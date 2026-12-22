@@ -22,6 +22,7 @@ defmodule PhxMediaLibrary.MetadataExtractor.Default do
     orientation is applied
   - `"format"`: detected format string (e.g. `"jpeg"`, `"png"`, `"webp"`)
   - `"has_alpha"`: boolean, whether the image has an alpha channel
+  - `"animated"`: boolean, for GIF and WebP: whether it has several frames
   - `"exif"`: map of EXIF data (when present in the file), without the GPS
     position
 
@@ -76,6 +77,7 @@ defmodule PhxMediaLibrary.MetadataExtractor.Default do
             |> Map.put("width", width)
             |> Map.put("height", height)
             |> Map.put("has_alpha", has_alpha)
+            |> put_animated(image)
 
           # Extract EXIF data if available
           maybe_put_exif(metadata, image)
@@ -85,6 +87,11 @@ defmodule PhxMediaLibrary.MetadataExtractor.Default do
           base
       end
     end
+
+    defp put_animated(%{"format" => format} = metadata, image) when format in ["gif", "webp"],
+      do: Map.put(metadata, "animated", PhxMediaLibrary.ImageProcessor.Image.animated?(image))
+
+    defp put_animated(metadata, _image), do: metadata
 
     # As browsers show the image: orientations 5 to 8 turn it by a quarter,
     # as phones do with portrait photos.

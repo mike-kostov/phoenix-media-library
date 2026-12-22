@@ -101,6 +101,12 @@ if Code.ensure_loaded?(Image) do
     @impl true
     def has_alpha?(image), do: Image.has_alpha?(image)
 
+    # A GIF or WebP opens as its first frame; the header counts them all.
+    @impl true
+    def animated?(image) do
+      match?({:ok, pages} when pages > 1, VipsImage.header_value(image, "n-pages"))
+    end
+
     @impl true
     def average_color(image) do
       # Image.average/1 weights by alpha (transparent pixels don't count)

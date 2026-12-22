@@ -19,6 +19,7 @@ defmodule PhxMediaLibrary.MetadataExtractor do
     the GPS position; an app that needs it can extract it with its own
     extractor
   - `"has_alpha"`: whether the image has an alpha channel
+  - `"animated"`: for GIF and WebP, whether the image has several frames
 
   ### Video
 

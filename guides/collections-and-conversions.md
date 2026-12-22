@@ -432,6 +432,10 @@ Behaviour when WebP is on:
   Combine with `keep_original: false` when uploads are far larger than any
   view needs, so storage grows with what you display rather than what was
   uploaded. Responsive variants wider than the cap are skipped.
+- **Animated** GIF and WebP images are served as uploaded, whatever the
+  settings, and never deleted: a WebP, AVIF or variant of one would be a
+  still picture. Their conversions show the first frame. An animated PNG
+  counts as a still image.
 
 Regenerate WebP from each media's original after changing `quality` (or after
 enabling WebP on existing media):

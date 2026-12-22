@@ -78,6 +78,9 @@ defmodule PhxMediaLibrary.TestPost do
         responsive: [widths: [160, 320]],
         accepts: ~w(image/jpeg image/png image/webp)
       ),
+      # GIF too, for animated images (spec 05).
+      collection(:any_image, webp: true, avif: true, responsive: [widths: [160, 320]]),
+      collection(:any_image_dropped, webp: [keep_original: false]),
       collection(:color_placeholder, placeholder: :color),
       collection(:big_placeholder, placeholder: [size: 48]),
       collection(:no_placeholder, placeholder: false),
