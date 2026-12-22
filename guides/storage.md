@@ -415,8 +415,9 @@ config :phx_media_library,
 | `url/2` | `(path, opts)` | `String.t()` | Generate a public URL |
 
 Optional callbacks: `path/2` (a local filesystem path), `stat/3` (size and
-first bytes without reading the whole file) and `presigned_upload/3`
-(signed direct uploads). See `PhxMediaLibrary.Storage` for their specs.
+first bytes without reading the whole file), `delete_many/2` (several files
+in one request; without it, `delete/2` runs for each) and
+`presigned_upload/3` (signed direct uploads). See `PhxMediaLibrary.Storage` for their specs.
 
 The `opts` map contains the disk configuration options (e.g. `:root`,
 `:base_url`, `:bucket`) so your adapter can read them at runtime without

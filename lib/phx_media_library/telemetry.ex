@@ -72,6 +72,10 @@ defmodule PhxMediaLibrary.Telemetry do
 
   ### Storage Operations
 
+  Deleting several files at once on an adapter with `delete_many/2` (S3) is
+  one operation, `:delete_many`. Its metadata also has all the `paths`; its
+  `path` is the first of them.
+
   - `[:phx_media_library, :storage, :start]`: emitted when a storage operation begins.
 
     Measurements: `%{system_time: integer()}`

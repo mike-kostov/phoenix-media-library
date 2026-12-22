@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Deleting media on S3 takes one request for all its files, instead of one
+  per file; clearing a collection takes one per 1,000 files. When
+  the bulk request fails, its files get single deletes as before. The
+  storage telemetry event is one `:delete_many` with the `paths`, instead of
+  a `:delete` per file. Custom adapters can do the same with the new
+  optional `delete_many/2` callback.
+- Files that can't be deleted from storage are logged as a warning when their
+  media is deleted, moved or renamed. The error was ignored, so nothing told
+  you they were still there.
+
 ### Fixed
 - `clear_collection/2` and `clear_media/1` no longer leave files in storage
   when the record has media preloaded. They deleted every row but only the

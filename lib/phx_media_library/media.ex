@@ -424,18 +424,29 @@ defmodule PhxMediaLibrary.Media do
   end
 
   @doc """
-  Delete every file this media record owns (see `owned_paths/1`) from
-  storage, without touching the database record. Missing files are ignored.
+  Delete every file a media record, or each of a list, owns (see
+  `owned_paths/1`) from storage, without touching the database record.
+  Missing files are ignored; a file that can't be deleted is logged as a
+  warning and stays in storage. On S3 the files go in bulk requests of up to
+  1,000, so a list costs fewer than one call per record.
 
   ## Examples
 
       :ok = PhxMediaLibrary.Media.delete_files(media)
+      :ok = PhxMediaLibrary.Media.delete_files([media, other])
 
   """
-  @spec delete_files(t()) :: :ok
-  def delete_files(%__MODULE__{disk: disk} = media) do
-    storage = Config.storage_adapter(disk)
-    media |> owned_paths() |> Enum.each(&StorageWrapper.delete(storage, &1))
+  @spec delete_files(t() | [t()]) :: :ok
+  def delete_files(%__MODULE__{} = media), do: delete_files([media])
+
+  def delete_files(media_items) when is_list(media_items) do
+    media_items
+    |> Enum.group_by(& &1.disk)
+    |> Enum.each(fn {disk, items} ->
+      disk
+      |> Config.storage_adapter()
+      |> StorageWrapper.delete_many(Enum.flat_map(items, &owned_paths/1))
+    end)
   end
 
   defp responsive_source("original"), do: nil

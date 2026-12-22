@@ -219,6 +219,58 @@ if Code.ensure_loaded?(ExAws.S3) do
       end
     end
 
+    # The most keys one DeleteObjects request takes, and how often it is
+    # tried: single deletes follow, so there is no need for ExAws's ten.
+    @bulk_delete_size 1_000
+    @bulk_delete_attempts 3
+
+    @impl true
+    def delete_many(paths, opts) do
+      opts = options(opts)
+      config = ExAws.Config.new(:s3, ex_aws_opts(opts))
+
+      failed =
+        paths
+        |> Enum.map(&object_key(&1, config))
+        |> Enum.uniq()
+        |> Enum.chunk_every(@bulk_delete_size)
+        |> Enum.flat_map(&bulk_delete(&1, opts, config[:retries]))
+
+      if failed == [], do: :ok, else: {:error, failed}
+    end
+
+    # The key a path was stored under. In URLs, ExAws adds a leading slash only
+    # if there is none, and by default collapses repeated ones, so `put` stores
+    # "/a//b" as "a/b". This request has the keys in its body, untouched.
+    defp object_key(path, config) do
+      path = String.replace_prefix(path, "/", "")
+
+      if config[:normalize_path],
+        do: path |> String.replace(~r"/{2,}", "/") |> String.trim_leading("/"),
+        else: path
+    end
+
+    # One by one when the bulk request fails, as some S3-compatible services
+    # don't have it, or when it reports a key it couldn't delete, which it
+    # does inside a 200 response. Deleting a key twice is harmless. Returns
+    # what couldn't be deleted that way either.
+    defp bulk_delete(paths, opts, retries) do
+      attempts = min(retries[:max_attempts], @bulk_delete_attempts)
+      request_opts = [retries: Keyword.put(retries, :max_attempts, attempts)] ++ ex_aws_opts(opts)
+
+      with {:ok, %{body: body}} <-
+             opts
+             |> Keyword.fetch!(:bucket)
+             |> ExAws.S3.delete_multiple_objects(paths, quiet: true)
+             |> ExAws.request(request_opts),
+           false <- String.contains?(body, "<Error>") do
+        []
+      else
+        _failed ->
+          for path <- paths, {:error, reason} <- [delete(path, opts)], do: {path, reason}
+      end
+    end
+
     # HEAD for the size, then a ranged GET for the first bytes.
     @impl true
     def stat(path, header_bytes, opts) do
