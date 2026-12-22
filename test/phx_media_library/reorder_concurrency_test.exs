@@ -26,20 +26,51 @@ defmodule PhxMediaLibrary.ReorderConcurrencyTest do
     %{post: post, ids: ids}
   end
 
-  test "each succeeds, and the last one's order is stored", %{post: post, ids: ids} do
-    for _round <- 1..5 do
-      orders = for _ <- 1..4, do: Enum.shuffle(ids)
+  # Each worker keeps reordering, so they overlap at every point: a single
+  # round of simultaneous reorders seldom shows a deadlock.
+  test "each succeeds, and one of the last orders is stored", %{post: post, ids: ids} do
+    last_orders =
+      1..4
+      |> Enum.map(fn _worker ->
+        Task.async(fn ->
+          for _ <- 1..100, reduce: nil do
+            _previous ->
+              order = Enum.shuffle(ids)
+              assert {:ok, 6} = PhxMediaLibrary.reorder(post, :images, order)
+              order
+          end
+        end)
+      end)
+      |> Task.await_many(60_000)
 
-      results =
-        orders
-        |> Enum.map(&Task.async(fn -> PhxMediaLibrary.reorder(post, :images, &1) end))
-        |> Task.await_many(30_000)
+    media = PhxMediaLibrary.get_media(post, :images)
+    assert Enum.map(media, & &1.order_column) == Enum.to_list(1..6)
+    assert Enum.map(media, & &1.id) in last_orders
+  end
 
-      assert results == List.duplicate({:ok, 6}, 4)
+  # On SQLite the lock keeps other writes out altogether.
+  @tag :postgres
+  test "media added once the rows are locked keeps its position", %{post: post, ids: ids} do
+    test_pid = self()
 
-      media = PhxMediaLibrary.get_media(post, :images)
-      assert Enum.map(media, & &1.order_column) == Enum.to_list(1..6)
-      assert Enum.map(media, & &1.id) in orders
-    end
+    :telemetry.attach(
+      {__MODULE__, test_pid},
+      TestRepo.config()[:telemetry_prefix] ++ [:query],
+      fn _event, _measurements, metadata, _config ->
+        if self() == test_pid and metadata.query =~ "FOR UPDATE" do
+          attrs = [mediable_id: post.id, order_column: 99, collection_name: "images"]
+          Task.await(Task.async(fn -> create_media(attrs) end))
+        end
+      end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach({__MODULE__, test_pid}) end)
+    reversed = Enum.reverse(ids)
+    assert {:ok, 6} = PhxMediaLibrary.reorder(post, :images, reversed)
+
+    media = PhxMediaLibrary.get_media(post, :images)
+    assert Enum.map(media, & &1.order_column) == Enum.to_list(1..6) ++ [99]
+    assert Enum.map(Enum.take(media, 6), & &1.id) == reversed
   end
 end

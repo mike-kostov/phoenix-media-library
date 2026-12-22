@@ -1189,20 +1189,14 @@ defmodule PhxMediaLibrary do
         where: m.collection_name == ^collection_str
       )
 
-    current =
-      from(m in collection,
-        order_by: [asc: m.order_column, asc: m.inserted_at],
-        select: {m.id, m.order_column}
-      )
-
     Config.repo().transaction(fn ->
-      # Changes nothing, but locks the rows, so two reorders run one after the
-      # other. A lock clause wouldn't work on SQLite, where a transaction that
-      # reads before it writes also fails if another write comes between.
-      from(m in collection, update: [set: [order_column: m.order_column]])
-      |> Config.repo().update_all([])
+      current =
+        from(m in lock_rows(collection),
+          order_by: [asc: m.order_column, asc: m.inserted_at],
+          select: {m.id, m.order_column}
+        )
+        |> Config.repo().all()
 
-      current = Config.repo().all(current)
       positions = Map.new(current)
 
       listed =
@@ -1217,6 +1211,27 @@ defmodule PhxMediaLibrary do
 
       length(listed)
     end)
+  end
+
+  # Makes reorders of the same media run one after the other, and returns the
+  # locked rows as a query. Every reorder locks in the same order and leaves
+  # alone media added after its lock, or two could wait for each other. SQLite
+  # has no lock clause; an update that changes nothing takes its only write
+  # lock. (Reading first and writing later there fails if another write comes
+  # between.)
+  defp lock_rows(media_query) do
+    if Config.repo().__adapter__() == Ecto.Adapters.SQLite3 do
+      from(m in media_query, update: [set: [order_column: m.order_column]])
+      |> Config.repo().update_all([])
+
+      media_query
+    else
+      locked =
+        from(m in media_query, order_by: m.id, lock: "FOR UPDATE", select: m.id)
+        |> Config.repo().all()
+
+      from(m in media_query, where: m.id in ^locked)
+    end
   end
 
   # IDs come from the client here, so an invalid one is ignored like any
