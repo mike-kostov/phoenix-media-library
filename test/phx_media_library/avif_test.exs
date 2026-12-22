@@ -111,4 +111,19 @@ defmodule PhxMediaLibrary.AvifTest do
 
     assert length(String.split(log, "AVIF is enabled")) - 1 == 1
   end
+
+  test "without AVIF support, a rebuild reports the AVIF it leaves", %{jpeg: jpeg} do
+    media = add(jpeg, :avif_photos)
+
+    Application.put_env(
+      :phx_media_library,
+      :image_processor,
+      PhxMediaLibrary.NoAvifImageProcessor
+    )
+
+    capture_log(fn ->
+      assert {:ok, %{failed: 1, failures: [%{reason: :avif_unsupported}]}} =
+               PhxMediaLibrary.Doctor.repair(id: media.id, rebuild: [:avif])
+    end)
+  end
 end

@@ -56,11 +56,11 @@ defmodule Mix.Tasks.PhxMediaLibrary.Doctor do
                         (URLs change; old links will 404)
       --drop-originals  Delete originals where keep_original: false
       --fix             Permanently delete media with no files left
-      --rebuild         Regenerate derivatives even when present (after
-                        changing conversion, WebP, AVIF, responsive or
-                        placeholder settings)
-        --only          With --rebuild: conversions, webp, avif, responsive
-                        and/or placeholders
+      --rebuild         Regenerate derivatives and metadata even when
+                        present (after changing conversion, WebP, AVIF,
+                        responsive or placeholder settings)
+        --only          With --rebuild: metadata, conversions, webp, avif,
+                        responsive and/or placeholders
                         (comma-separated; default all)
         --conversion    With --rebuild: only this conversion (repeatable)
 

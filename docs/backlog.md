@@ -84,7 +84,6 @@ Carried over from `PRIORITIES.md`, with what has changed since.
 - Event or webhook system beyond Telemetry.
 - Zip download of a collection.
 - Duplicate detection from checksums.
-- Auto-rotation from EXIF orientation.
 - Drag-and-drop reordering in the gallery (`.MediaSortable`); the
   `reorder/3` API exists.
 - `ImageProcessor.Mogrify` adapter.

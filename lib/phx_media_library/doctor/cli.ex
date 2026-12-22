@@ -287,11 +287,12 @@ defmodule PhxMediaLibrary.Doctor.CLI do
 
   defp rebuild_targets(opts) do
     case opts[:only] do
-      nil -> [:webp, :avif, :conversions, :responsive, :placeholders]
+      nil -> [:metadata, :webp, :avif, :conversions, :responsive, :placeholders]
       only -> only |> String.split(",", trim: true) |> Enum.map(&rebuild_target/1)
     end
   end
 
+  defp rebuild_target("metadata"), do: :metadata
   defp rebuild_target("conversions"), do: :conversions
   defp rebuild_target("webp"), do: :webp
   defp rebuild_target("avif"), do: :avif
@@ -302,7 +303,8 @@ defmodule PhxMediaLibrary.Doctor.CLI do
     do:
       throw(
         {:usage,
-         "--only accepts conversions, webp, avif, responsive, placeholders; got #{inspect(other)}"}
+         "--only accepts metadata, conversions, webp, avif, responsive, placeholders; " <>
+           "got #{inspect(other)}"}
       )
 
   defp print_plan(io, plan) do

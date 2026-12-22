@@ -19,7 +19,11 @@ defmodule PhxMediaLibrary.ImageProcessor do
 
   @type image :: any()
 
-  @doc "Open an image from a file path."
+  @doc """
+  Open an image from a file path, turned upright: phones store portrait
+  photos lying down, with an EXIF orientation. The recorded sizes are those
+  of the upright image.
+  """
   @callback open(path :: String.t()) :: {:ok, image()} | {:error, term()}
 
   @doc "Apply a conversion to an image."

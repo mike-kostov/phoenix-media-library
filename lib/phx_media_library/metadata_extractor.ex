@@ -12,8 +12,8 @@ defmodule PhxMediaLibrary.MetadataExtractor do
 
   ### Images
 
-  - `"width"`: image width in pixels
-  - `"height"`: image height in pixels
+  - `"width"`: image width in pixels, as shown (EXIF orientation applied)
+  - `"height"`: image height in pixels, as shown
   - `"format"`: detected image format (e.g. `"jpeg"`, `"png"`, `"webp"`)
   - `"exif"`: EXIF data map (orientation, camera make/model, GPS, etc.)
   - `"has_alpha"`: whether the image has an alpha channel

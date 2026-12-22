@@ -104,9 +104,9 @@ defmodule PhxMediaLibrary.ResponsiveImages do
         conversion != nil and same_shape_as_original?(media, orig_width, orig_height) and
           formats(media, nil) == Enum.map(formats, &elem(&1, 0))
 
-      variants =
+      made =
         if reuses_original?,
-          do: [],
+          do: {:ok, []},
           else:
             generate_variants(
               media,
@@ -118,9 +118,10 @@ defmodule PhxMediaLibrary.ResponsiveImages do
               widths
             )
 
-      data = build_responsive_data(variants, orig_width, orig_height, conversion, formats)
-
-      {:ok, if(reuses_original?, do: mark_reuse(data, conversion), else: data)}
+      with {:ok, variants} <- made do
+        data = build_responsive_data(variants, orig_width, orig_height, conversion, formats)
+        {:ok, if(reuses_original?, do: mark_reuse(data, conversion), else: data)}
+      end
     end
   end
 
@@ -302,7 +303,8 @@ defmodule PhxMediaLibrary.ResponsiveImages do
   # Private functions
 
   # One width, resized once and stored in every format. A width counts only
-  # when all its formats are stored; otherwise its files are removed.
+  # when all its formats are stored; otherwise its files are removed, except
+  # those the record has.
   defp generate_variant(
          media,
          image,
@@ -331,7 +333,7 @@ defmodule PhxMediaLibrary.ResponsiveImages do
           {:ok, width}
 
         error ->
-          remove(storage, paths)
+          remove(storage, Enum.reject(paths, &(elem(&1, 0) in paths(media, conversion))))
           error
       end
     end
@@ -441,12 +443,18 @@ defmodule PhxMediaLibrary.ResponsiveImages do
 
   defp extension(path), do: path |> Path.extname() |> String.trim_leading(".")
 
+  # The widths that were made; the first error when none was, so variants the
+  # media has aren't replaced by nothing.
   defp generate_variants(media, image, {orig_width, _} = dims, conversion, formats, tools, widths) do
-    widths
-    |> Enum.filter(&(&1 < orig_width))
-    |> Enum.map(&generate_variant(media, image, &1, dims, conversion, formats, tools))
-    |> Enum.filter(&match?({:ok, _}, &1))
-    |> Enum.map(fn {:ok, width} -> width end)
+    results =
+      widths
+      |> Enum.filter(&(&1 < orig_width))
+      |> Enum.map(&generate_variant(media, image, &1, dims, conversion, formats, tools))
+
+    case {for({:ok, width} <- results, do: width), results} do
+      {[], [error | _]} -> error
+      {made, _results} -> {:ok, made}
+    end
   end
 
   # The compact shape (see responsive_data/0): the variants' widths and

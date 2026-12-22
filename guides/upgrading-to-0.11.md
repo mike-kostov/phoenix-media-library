@@ -105,15 +105,29 @@ S3, that includes `ex_aws` and `ex_aws_s3`:
 mix hex.audit
 ```
 
-Two repairs are worth a look. Each one shows its plan first with `--dry-run`:
+Then rebuild your images once. The pictures made from phone photos had the
+wrong sizes, and this makes them again from the originals:
+
+```bash
+mix phx_media_library.doctor --rebuild --dry-run    # shows the plan
+mix phx_media_library.doctor --rebuild
+```
+
+It makes every WebP, AVIF, conversion, variant and placeholder again, so on a
+large library run it per collection with `--collection`, at a quiet time.
+URLs stay the same except for widths that change, so files cached by browsers
+or a CDN stay until they expire or you clear them. Copies a media item
+has are made again also when its collection no longer asks for them, as they
+are still served. Two kinds of files stay as they are: those of conversions
+your model no longer declares, and those of media in the trash. After
+restoring an item, rebuild it with `--id`.
+
+One more repair is worth a look:
 
 ```bash
 # Makes the WebP, AVIF, variants and placeholders that direct uploads and
 # imports missed in collections without conversions.
 mix phx_media_library.doctor --regenerate --dry-run
-
-# Makes the blur placeholders again, for the right colors in phone photos.
-mix phx_media_library.doctor --rebuild --only placeholders --dry-run
 ```
 
 If your app calls `clear_collection/2` or `clear_media/1` on records with
@@ -137,6 +151,17 @@ media preloaded, 0.10 may have left files in storage. On a local disk,
 - PNG files with EXIF data have it in `metadata["exif"]`.
 - Cropped conversions no longer carry the photo's EXIF thumbnail, which
   still showed what was cropped away.
+
+### Photos from phones
+
+- The `width` and `height` of a portrait phone photo are those of the photo
+  as shown. They were swapped. If your code swaps them back by looking at
+  `metadata["exif"]["orientation"]`, remove that.
+- `min_width`, `max_height` and the other dimension limits compare the size
+  as shown too.
+
+- A custom image processor should turn the image upright in `open/1`, as the
+  recorded sizes are those of the upright image.
 
 ### Deleting and reordering
 

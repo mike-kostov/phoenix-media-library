@@ -161,7 +161,10 @@ defmodule PhxMediaLibrary.Conversions do
         {:error, reason} -> [processing_failed_at: now(), processing_error: describe(reason)]
       end
 
-    with :ok <- record(media, changes ++ status), do: result
+    with :ok <- record(media, changes ++ status) do
+      Media.delete_replaced_files(media, struct(media, changes))
+      result
+    end
   end
 
   defp describe(reason), do: reason |> inspect(limit: 20) |> String.slice(0, 1_000)

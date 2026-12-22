@@ -51,8 +51,8 @@ defmodule PhxMediaLibrary.Pipeline do
   @doc """
   Extract metadata (dimensions, EXIF, ...) from the original and store it.
 
-  Existing metadata is kept when nothing can be extracted, and
-  `"original_file_name"` is always kept.
+  What was extracted replaces the same keys; others, such as
+  `"original_file_name"`, are kept.
 
   ## Examples
 
@@ -61,21 +61,52 @@ defmodule PhxMediaLibrary.Pipeline do
   """
   @spec metadata(Media.t(), keyword()) :: result()
   def metadata(%Media{} = media, opts \\ []) do
-    with_source(media, opts, fn path ->
-      case MetadataExtractor.extract_metadata(path, media.mime_type) do
-        {:ok, metadata} when map_size(metadata) > 0 ->
-          original = Map.take(media.metadata || %{}, ["original_file_name"])
-          update(media, metadata: Map.merge(metadata, original))
-
-        {:ok, _empty} ->
-          {:error, :metadata_unavailable}
-      end
-    end)
+    # The file itself, not a PDF's first page, as on upload.
+    if opts[:source] || original_exists?(media) do
+      file = &extract(media, &1, fn _media, metadata -> [metadata: metadata] end)
+      if path = opts[:source], do: file.(path), else: LocalSource.with_path(media, nil, file)
+    else
+      LocalSource.with_source(media, &extract(media, &1, fn m, meta -> from_webp(m, meta) end))
+    end
   end
+
+  defp extract(media, path, changes) do
+    case MetadataExtractor.extract_metadata(path, media.mime_type) do
+      {:ok, metadata} when map_size(metadata) > 0 ->
+        changes = changes.(media, metadata)
+        old = media.metadata || %{}
+        update(media, Keyword.update!(changes, :metadata, &Map.merge(old, &1)))
+
+      {:ok, _empty} ->
+        {:error, :metadata_unavailable}
+    end
+  end
+
+  # With the original gone, only the served WebP can be measured. It may be
+  # smaller, so the recorded size of the original stays, turned if it lies on
+  # its side (before 0.11). The WebP's own recorded size is corrected.
+  defp from_webp(%{metadata: %{"width" => w, "height" => h}} = media, %{"width" => _} = webp) do
+    turned? =
+      (w > h and webp["width"] < webp["height"]) or (w < h and webp["width"] > webp["height"])
+
+    size = if turned?, do: %{"width" => h, "height" => w}, else: %{}
+
+    case media.custom_properties do
+      %{"webp_width" => _, "webp_height" => _} = props ->
+        props = %{props | "webp_width" => webp["width"], "webp_height" => webp["height"]}
+        [metadata: size, custom_properties: props]
+
+      _ ->
+        [metadata: size]
+    end
+  end
+
+  defp from_webp(_media, metadata), do: [metadata: metadata]
 
   @doc """
   Generate the served WebP from the original, using the collection's WebP
-  settings.
+  settings. Media that has a WebP serves it, so it is made again also when
+  the collection no longer asks for one; the same goes for `avif/2`.
 
   ## Examples
 
@@ -88,7 +119,7 @@ defmodule PhxMediaLibrary.Pipeline do
     settings = Model.webp_settings(target(media, opts), media.collection_name)
 
     cond do
-      not Keyword.get(settings, :enabled, false) ->
+      not (Keyword.get(settings, :enabled, false) or serves?(media, "webp")) ->
         {:skip, :disabled}
 
       not Webp.convertible?(media.mime_type) ->
@@ -125,7 +156,7 @@ defmodule PhxMediaLibrary.Pipeline do
     settings = Model.avif_settings(target, media.collection_name)
 
     cond do
-      not Keyword.get(settings, :enabled, false) ->
+      not (Keyword.get(settings, :enabled, false) or serves?(media, "avif")) ->
         {:skip, :disabled}
 
       not Avif.convertible?(media.mime_type) ->
@@ -133,17 +164,22 @@ defmodule PhxMediaLibrary.Pipeline do
 
       not Avif.supported?() ->
         Avif.log_unsupported_once()
-        {:skip, :unsupported}
+        # An AVIF it has stays as it is, which a rebuild should report.
+        if serves?(media, "avif"), do: {:error, :avif_unsupported}, else: {:skip, :unsupported}
 
       true ->
         webp = Model.webp_settings(target, media.collection_name)
-        max_dimension = if webp[:enabled], do: webp[:max_dimension]
+        max_dimension = if webp[:enabled] or serves?(media, "webp"), do: webp[:max_dimension]
         settings = Keyword.put(settings, :max_dimension, max_dimension)
         storage = Config.storage_adapter(media.disk)
         original = PathGenerator.relative_path(media, nil)
         with_source(media, opts, &Avif.encode(media, &1, settings, storage, original, opts))
     end
   end
+
+  # A copy the record has is served and made again, also when the collection
+  # no longer asks for one.
+  defp serves?(media, format), do: is_binary((media.custom_properties || %{})[format])
 
   @doc false
   # Whether webp/2, avif/2, responsive/2 or blurhash/2 makes anything from an
@@ -360,7 +396,8 @@ defmodule PhxMediaLibrary.Pipeline do
   Variants of the original are made only for collections that opt in (see
   `PhxMediaLibrary.Model.responsive?/3`); variants of conversions follow
   `PhxMediaLibrary.Model.conversion_responsive?/2`. A failure for the
-  original fails the step; a failure for a conversion is skipped.
+  original fails the step; a failure for a conversion is logged. Variants the
+  media already has are served, so they are always made again.
 
   ## Options
 
@@ -368,7 +405,7 @@ defmodule PhxMediaLibrary.Pipeline do
       conversion names. Default `[nil]`.
     * `:requested`: `true` when the caller asked for responsive images
       explicitly (`with_responsive_images/1`), even if the collection
-      doesn't opt in.
+      doesn't opt in
     * `:source`: a local copy of the original, to avoid fetching it
     * `:images`: local images to read instead of the stored files, by
       conversion name (a string)
@@ -386,21 +423,21 @@ defmodule PhxMediaLibrary.Pipeline do
 
     case Enum.filter(
            Keyword.get(opts, :of, [nil]),
-           &responsive_for?(target, media, &1, requested?)
+           &(ResponsiveImages.formats(media, &1) != [] or
+               responsive_for?(target, media, &1, requested?))
          ) do
-      [] ->
-        {:skip, :disabled}
+      [] -> {:skip, :disabled}
+      sources -> store_variants(media, media, sources, opts)
+    end
+  end
 
-      sources ->
-        widths = Model.responsive_settings(target, media.collection_name)[:widths]
+  # `base` is `media` with the entries the new ones are added to.
+  defp store_variants(media, base, sources, opts) do
+    widths = Model.responsive_settings(target(media, opts), media.collection_name)[:widths]
 
-        with {:ok, data} <- generate_variants(media, sources, widths, opts) do
-          update(
-            media,
-            [responsive_images: merge_responsive(media.responsive_images || %{}, data)],
-            opts
-          )
-        end
+    with {:ok, data} <- generate_variants(base, sources, widths, opts) do
+      responsive = merge_responsive(base.responsive_images || %{}, data)
+      replace(media, [responsive_images: responsive], opts)
     end
   end
 
@@ -435,9 +472,18 @@ defmodule PhxMediaLibrary.Pipeline do
             ResponsiveImages.generate(media_so_far, source, widths: widths, source: local)} do
         {_, {:ok, data}} -> {:cont, {:ok, Map.merge(acc, data)}}
         {nil, {:error, _} = error} -> {:halt, error}
-        {_conversion, {:error, _}} -> {:cont, {:ok, acc}}
+        {_conversion, {:error, _} = error} -> {:cont, {:ok, keep(acc, error, media, source)}}
       end
     end)
+  end
+
+  defp keep(acc, {:error, reason}, media, conversion) do
+    Logger.warning(
+      "[PhxMediaLibrary] variants of #{conversion} failed for media #{inspect(media.id)}: " <>
+        inspect(reason)
+    )
+
+    acc
   end
 
   @doc """
@@ -698,6 +744,15 @@ defmodule PhxMediaLibrary.Pipeline do
     case Keyword.fetch(opts, :source) do
       {:ok, path} -> LocalSource.as_image(path, media.mime_type, fun)
       :error -> LocalSource.with_image(media, fun)
+    end
+  end
+
+  # Updates the media and deletes the files it then no longer owns. A record
+  # not written yet still owns them.
+  defp replace(media, changes, opts) do
+    with {:ok, updated} <- update(media, changes, opts) do
+      if Keyword.get(opts, :write, true), do: Media.delete_replaced_files(media, updated)
+      {:ok, updated}
     end
   end
 

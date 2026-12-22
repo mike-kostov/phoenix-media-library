@@ -4,6 +4,8 @@ defmodule PhxMediaLibrary.Fixtures do
   """
 
   alias PhxMediaLibrary.{Media, TestRepo}
+  alias Vix.Vips.Image, as: VipsImage
+  alias Vix.Vips.{MutableImage, Operation}
 
   @fixtures_path Path.expand("fixtures", __DIR__)
 
@@ -93,14 +95,43 @@ defmodule PhxMediaLibrary.Fixtures do
   a camera upload: placeholders made from it must not carry the profile.
   """
   def create_photo_with_profile(width \\ 400, height \\ 300) do
-    alias Vix.Vips.Operation
-
     path = Path.join(System.tmp_dir!(), "photo_#{:erlang.unique_integer([:positive])}.jpg")
     {:ok, noise} = Operation.gaussnoise(width, height, mean: 128.0, sigma: 40.0)
     {:ok, rgb} = Operation.bandjoin([noise, noise, noise])
     {:ok, rgb} = Operation.cast(rgb, :VIPS_FORMAT_UCHAR)
     {:ok, rgb} = Operation.copy(rgb, interpretation: :VIPS_INTERPRETATION_sRGB)
     :ok = Operation.jpegsave(rgb, path, profile: "srgb")
+    path
+  end
+
+  @doc """
+  Creates a photo as a phone stores a portrait one: 800x600 pixels lying on
+  their side, with an EXIF orientation that turns them upright, so it is
+  shown as 600x800. Red, with a blue square in the top right corner as
+  shown. It carries a GPS position, a camera name and XMP.
+
+  Options: `:format` (default `:jpg`), `:orientation` (default 6).
+  """
+  def create_phone_photo(opts \\ []) do
+    name = "phone_#{:erlang.unique_integer([:positive])}.#{Keyword.get(opts, :format, :jpg)}"
+    path = Path.join(System.tmp_dir!(), name)
+
+    red = Image.new!(800, 600, color: [255, 0, 0])
+    blue = Image.new!(200, 200, color: [0, 0, 255])
+    {:ok, photo} = Operation.insert(red, blue, 0, 0)
+
+    {:ok, photo} =
+      VipsImage.mutate(photo, fn mut ->
+        :ok = MutableImage.set(mut, "orientation", :gint, Keyword.get(opts, :orientation, 6))
+        :ok = MutableImage.set(mut, "exif-ifd0-Make", :gchararray, "Apple")
+        :ok = MutableImage.set(mut, "exif-ifd3-GPSLatitudeRef", :gchararray, "N")
+        :ok = MutableImage.set(mut, "exif-ifd3-GPSLatitude", :gchararray, "42/1 41/1 0/1")
+
+        :ok =
+          MutableImage.set(mut, "xmp-data", :VipsBlob, "<x:xmpmeta xmlns:x='adobe:ns:meta/'/>")
+      end)
+
+    :ok = VipsImage.write_to_file(photo, path)
     path
   end
 
