@@ -7,6 +7,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+- **Files go only to declared collections** (ADR-028). Adding a file to a
+  collection the model doesn't declare raises `ArgumentError`; it was
+  accepted, without any limits, so a misspelled name skipped them silently.
+  `allow_media_upload/3` and `MediaLive` raise as soon as the form opens, and
+  an import reports the entry as failed. Add a `collection :name` line for
+  every name you use, also in models that declared none. Media already stored
+  under other names can still be read, moved and deleted, but not shown in
+  `MediaLive`, which also uploads.
+
+### Changed
+- Uploads and background jobs on S3 download less. An upload no longer
+  fetches the original it has just stored to make its responsive variants,
+  and a job fetches the original once instead of also fetching back every
+  conversion it has just stored. With `keep_original: false` the job runs
+  during the upload, so that upload still fetches the original once. The
+  files made are the same.
+- Deleting media on S3 takes one request for all its files, instead of one
+  per file; clearing a collection takes one per 1,000 files. When
+  the bulk request fails, its files get single deletes as before. The
+  storage telemetry event is one `:delete_many` with the `paths`, instead of
+  a `:delete` per file. Custom adapters can do the same with the new
+  optional `delete_many/2` callback.
+- Files that can't be deleted from storage are logged as a warning when their
+  media is deleted, moved or renamed. The error was ignored, so nothing told
+  you they were still there.
+
+### Added
+- Compiling a model warns when it declares no collections, or when
+  `has_media/1` or a conversion's `collections:` names one it doesn't declare.
+
+### Fixed
+- Custom properties can no longer set `avif`, which names the media's AVIF
+  file: `update_custom_properties/2` accepted it, and deleting the media then
+  deleted whatever file it named. `with_custom_properties/2`,
+  `import_media/2` and `complete_external_upload/4` accepted `avif`, `webp`,
+  `webp_width` and `webp_height`. All are now refused with the reason
+  `{:reserved_properties, keys}`; for `with_custom_properties/2`,
+  `to_collection/3` returns it.
+- Images uploaded straight to storage are checked against the collection's
+  `max_pixels` and dimension limits, and get their metadata.
+  `complete_external_upload/4` skipped both. It now reads each image once in
+  full; other files are still not downloaded.
+- Direct uploads and imports into a collection without conversions get their
+  WebP, AVIF, variants, placeholder and BlurHash. A direct upload got no
+  background job there, and an import none when placeholders were off. A
+  direct upload with nothing to make is `:done` at once instead of staying
+  `:queued`. If the job can't read the original and has more than a
+  placeholder to make, it fails and can be retried, instead of ending as
+  `:done` without them.
+- `clear_collection/2` and `clear_media/1` no longer leave files in storage
+  when the record has media preloaded. They deleted every row but only the
+  files of the preloaded media, so files uploaded after the preload, or left
+  out by its query, stayed. Both now read the rows from the database.
+- `reorder/3` with only some of a collection's IDs moves the other items
+  after them, as documented. They kept their old positions, so the two sets
+  got mixed. IDs that aren't in the collection no longer leave gaps, and an
+  invalid ID is ignored instead of raising. Reorders of the same collection
+  at the same time run one after the other; on PostgreSQL they could fail with
+  a deadlock.
+- Uploads inside your own `Repo.transaction/2` get their conversions and
+  placeholders with the default `Task` processor. The task looked for the
+  media before the commit made it visible, found nothing and stopped, and the
+  media stayed `:queued`. It now waits for the commit, up to a minute, and
+  logs a warning if none comes.
+
 ## [0.10.1] - 2026-11-07
 
 Upgrading from 0.10.0: if your app uses `image`, update both together with

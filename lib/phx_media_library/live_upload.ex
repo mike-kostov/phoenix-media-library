@@ -143,7 +143,8 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
 
     - `:model`: (required) the Ecto struct that owns the media. Used to
       look up collection configuration.
-    - `:collection`: (required) the collection atom to upload into.
+    - `:collection`: (required) the collection atom to upload into. Raises
+      `ArgumentError` if the model doesn't declare it.
     - `:accept`: override the accept list. When not provided, it is
       derived from the collection's `:accepts` MIME types. Falls back to
       `:any` when the collection has no type restrictions.
@@ -173,7 +174,7 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
       {model, opts} = Keyword.pop!(opts, :model)
       {collection_name, opts} = Keyword.pop!(opts, :collection)
 
-      collection_config = PhxMediaLibrary.Model.collection(model, collection_name)
+      collection_config = PhxMediaLibrary.Model.collection!(model, collection_name)
 
       upload_opts =
         opts

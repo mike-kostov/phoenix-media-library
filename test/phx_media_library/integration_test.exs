@@ -293,19 +293,6 @@ defmodule PhxMediaLibrary.IntegrationTest do
 
       assert media.collection_name == "images"
     end
-
-    test "allows files for collections that are not configured" do
-      post = create_post!()
-      path = create_temp_file("unconfigured collection", "stuff.txt")
-
-      assert {:ok, media} =
-               post
-               |> PhxMediaLibrary.add(path)
-               |> PhxMediaLibrary.using_filename("stuff.txt")
-               |> PhxMediaLibrary.to_collection(:unconfigured)
-
-      assert media.collection_name == "unconfigured"
-    end
   end
 
   describe "single file collection" do

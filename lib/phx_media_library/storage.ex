@@ -111,7 +111,17 @@ defmodule PhxMediaLibrary.Storage do
   @callback stat(path(), header_bytes :: pos_integer(), opts()) ::
               {:ok, %{size: non_neg_integer(), header: binary()}} | {:error, term()}
 
-  @optional_callbacks [path: 2, presigned_upload: 3, stat: 3]
+  @doc """
+  Delete the files at the given paths, in as few requests as the storage
+  allows. Missing files are not an error, as for `delete/2`. Every file is
+  tried; the error lists those that are still there, each with its reason.
+
+  Used when a media item, or a whole collection, is deleted. Adapters that
+  don't implement it get one `delete/2` per path.
+  """
+  @callback delete_many([path()], opts()) :: :ok | {:error, [{path(), term()}]}
+
+  @optional_callbacks [path: 2, presigned_upload: 3, stat: 3, delete_many: 2]
 
   @doc """
   Percent-encode each segment of a storage path for use in a URL.
