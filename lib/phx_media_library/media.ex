@@ -276,8 +276,8 @@ defmodule PhxMediaLibrary.Media do
   end
 
   # custom_properties keys the library maintains itself. The file ones say
-  # which files the media owns, and how they were made.
-  @file_properties ~w(webp webp_width webp_height avif cropped_at)
+  # which files the media owns, where they are, and how they were made.
+  @file_properties ~w(webp webp_width webp_height avif conversions_disk cropped_at)
   @reserved_properties @file_properties ++ ["source_url", "focal_point"]
 
   @doc """
@@ -532,12 +532,64 @@ defmodule PhxMediaLibrary.Media do
   end
 
   @doc """
+  The name of the disk the media's conversions and their responsive sizes are
+  on: its own `disk`, unless they were stored on another one (see the
+  `conversions_disk:` collection option).
+
+  ## Examples
+
+      Media.conversions_disk(media)
+      #=> "public"
+
+  """
+  @spec conversions_disk(t()) :: String.t()
+  def conversions_disk(%__MODULE__{custom_properties: %{"conversions_disk" => disk}})
+      when is_binary(disk),
+      do: disk
+
+  def conversions_disk(%__MODULE__{disk: disk}), do: disk
+
+  @doc false
+  # `properties` of media on `disk`, recording the disk of its conversions when
+  # that is another one. Raises for a disk that isn't configured.
+  @spec put_conversions_disk(map(), atom() | String.t() | nil, atom() | String.t()) :: map()
+  def put_conversions_disk(properties, conversions_disk, disk) do
+    if conversions_disk == nil or to_string(conversions_disk) == to_string(disk) do
+      Map.delete(properties, "conversions_disk")
+    else
+      Config.disk_config(conversions_disk)
+      Map.put(properties, "conversions_disk", to_string(conversions_disk))
+    end
+  end
+
+  @doc false
+  # The disk of the original's files (`nil`) or a conversion's.
+  @spec disk_of(t(), atom() | String.t() | nil) :: String.t()
+  def disk_of(media, nil), do: media.disk
+  def disk_of(media, _conversion), do: conversions_disk(media)
+
+  @doc """
   Every storage path this media record owns: the original, named conversions,
-  the served WebP and AVIF siblings, responsive variants and the video poster. Used by
-  `delete_files/1` and `mix phx_media_library.clean`.
+  the served WebP and AVIF siblings, responsive variants and the video poster.
+  They can be on two disks; see `owned_files/1`.
   """
   @spec owned_paths(t()) :: [String.t()]
-  def owned_paths(%__MODULE__{} = media) do
+  def owned_paths(%__MODULE__{} = media),
+    do: media |> owned_files() |> Enum.map(fn {_disk, path} -> path end)
+
+  @doc """
+  Every file this media record owns, as `{disk, path}`: conversions and their
+  responsive sizes on `conversions_disk/1`, the others on the media's `disk`.
+  Used by `delete_files/1` and `mix phx_media_library.clean`.
+
+  ## Examples
+
+      Media.owned_files(media)
+      #=> [{"private", "posts/42/<uuid>/photo.jpg"}, {"public", "posts/42/<uuid>/photo_thumb.webp"}]
+
+  """
+  @spec owned_files(t()) :: [{String.t(), String.t()}]
+  def owned_files(%__MODULE__{} = media) do
     original = PathGenerator.relative_path(media, nil)
 
     conversions =
@@ -545,25 +597,55 @@ defmodule PhxMediaLibrary.Media do
       |> Map.keys()
       |> Enum.flat_map(&PathGenerator.conversion_paths(media, &1))
 
-    # The served WebP and the AVIF beside the original.
+    # The served WebP and the AVIF beside the original, and a video's poster.
     siblings =
-      for key <- ["webp", "avif"],
-          path = (media.custom_properties || %{})[key],
+      for path <- [
+            (media.custom_properties || %{})["webp"],
+            (media.custom_properties || %{})["avif"],
+            poster_path(media)
+          ],
           is_binary(path),
           do: path
 
-    # Compact entries (0.10) derive their paths; older ones list them. The
-    # poster and anything else stored with a "path" count too.
-    responsive =
-      for {key, entry} <- media.responsive_images || %{},
-          path <-
-            if(match?(%{"widths" => _}, entry),
-              do: ResponsiveImages.paths(media, responsive_source(key)),
-              else: paths_in(entry)
-            ),
-          do: path
+    # Compact entries (0.10) derive their paths; older ones list them, as
+    # anything else stored with a "path".
+    {of_original, of_conversions} =
+      media.responsive_images
+      |> without_poster()
+      |> Enum.split_with(fn {key, _} -> key == "original" end)
 
-    Enum.uniq([original | conversions ++ siblings ++ responsive])
+    Enum.uniq(
+      Enum.map([original | siblings] ++ responsive_paths(media, of_original), &{media.disk, &1}) ++
+        Enum.map(
+          conversions ++ responsive_paths(media, of_conversions),
+          &{conversions_disk(media), &1}
+        )
+    )
+  end
+
+  @doc false
+  # The path of a video's poster frame, if it has one. A conversion called
+  # :poster keeps its sizes and placeholder in the same entry.
+  @spec poster_path(t()) :: String.t() | nil
+  def poster_path(%__MODULE__{responsive_images: %{"poster" => %{"path" => path}}})
+      when is_binary(path),
+      do: path
+
+  def poster_path(%__MODULE__{}), do: nil
+
+  defp without_poster(%{"poster" => %{} = entry} = images),
+    do: %{images | "poster" => Map.delete(entry, "path")}
+
+  defp without_poster(images), do: images || %{}
+
+  defp responsive_paths(media, entries) do
+    for {key, entry} <- entries,
+        path <-
+          if(match?(%{"widths" => _}, entry),
+            do: ResponsiveImages.paths(media, responsive_source(key)),
+            else: paths_in(entry)
+          ),
+        do: path
   end
 
   @doc """
@@ -582,27 +664,31 @@ defmodule PhxMediaLibrary.Media do
   @spec delete_files(t() | [t()]) :: :ok
   def delete_files(%__MODULE__{} = media), do: delete_files([media])
 
-  def delete_files(media_items) when is_list(media_items) do
-    media_items
-    |> Enum.group_by(& &1.disk)
-    |> Enum.each(fn {disk, items} ->
-      disk
-      |> Config.storage_adapter()
-      |> StorageWrapper.delete_many(Enum.flat_map(items, &owned_paths/1))
-    end)
+  def delete_files(media_items) when is_list(media_items),
+    do: media_items |> Enum.flat_map(&owned_files/1) |> delete_stored()
+
+  @doc false
+  # Deletes files given as `owned_files/1` does.
+  @spec delete_stored([{String.t(), String.t()}]) :: :ok
+  def delete_stored(files) do
+    files
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    # All disks first: one that isn't configured raises before anything is gone.
+    |> Enum.map(fn {disk, paths} -> {Config.storage_adapter(disk), paths} end)
+    |> Enum.each(fn {storage, paths} -> StorageWrapper.delete_many(storage, paths) end)
   end
 
   @doc false
   # The files `before` owned that `now`, the same media rebuilt, doesn't:
   # variants in widths it no longer has, for one. The row is read again, as
-  # another process may have given it files since.
+  # another process may have given it files since, or moved them to another disk,
+  # which can be the same place under another name.
   @spec delete_replaced_files(t(), t()) :: :ok
   def delete_replaced_files(%__MODULE__{} = before, %__MODULE__{} = now) do
-    with [_ | _] = replaced <- owned_paths(before) -- owned_paths(now),
+    with [_ | _] = replaced <- owned_files(before) -- owned_files(now),
          %__MODULE__{} = row <- Config.repo().get(__MODULE__, now.id) do
-      before.disk
-      |> Config.storage_adapter()
-      |> StorageWrapper.delete_many(replaced -- owned_paths(row))
+      paths = owned_paths(row)
+      delete_stored(for {_disk, path} = file <- replaced, path not in paths, do: file)
     end
 
     :ok
@@ -676,9 +762,10 @@ defmodule PhxMediaLibrary.Media do
         format \\ nil
       ) do
     own = ResponsiveImages.variants(media, conversion, format)
+    same_disk? = disk_of(media, conversion) == media.disk
 
     case (responsive || %{})[conversion_key(conversion)] do
-      %{"reuses" => "original"} ->
+      %{"reuses" => "original"} when same_disk? ->
         width = own |> Enum.map(& &1["width"]) |> Enum.max(fn -> 0 end)
 
         original =
@@ -904,9 +991,11 @@ defmodule PhxMediaLibrary.Media do
   # Media just added can have atom keys; the row's are strings.
   defp strings(map), do: Map.new(map || %{}, fn {key, value} -> {to_string(key), value} end)
 
+  @doc false
   # Updates the row with what `changes` gives for it as it is now. No other
   # write comes between.
-  defp update_row(media, changes) do
+  @spec update_row(t(), (t() -> map())) :: {:ok, t()} | {:error, Ecto.Changeset.t()}
+  def update_row(media, changes) do
     repo = Config.repo()
 
     query =

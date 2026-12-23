@@ -28,13 +28,14 @@ defmodule PhxMediaLibrary.Transfer do
   }
 
   # What the library itself keeps in custom_properties: the WebP and AVIF
-  # steps record their files there, conversions their focal point. The new
-  # record makes its own.
-  @derived_properties ~w(webp webp_width webp_height avif cropped_at)
+  # steps record their files there, conversions their disk and focal point. The
+  # new record makes its own.
+  @derived_properties ~w(webp webp_width webp_height avif conversions_disk cropped_at)
 
   @doc """
   Copy a media item to `model`'s `collection_name`, as a new record with
-  its own files. `opts` are `to_collection/3`'s (`:disk`).
+  its own files. `opts` are `to_collection/3`'s (`:disk`,
+  `:conversions_disk`).
 
   ## Examples
 
@@ -49,7 +50,8 @@ defmodule PhxMediaLibrary.Transfer do
   @doc """
   Move a media item to `model`'s `collection_name`. The record keeps its
   `id`; its files are made again under the target's rules, and the old
-  ones are deleted. `opts` are `to_collection/3`'s (`:disk`).
+  ones are deleted. `opts` are `to_collection/3`'s (`:disk`,
+  `:conversions_disk`).
 
   ## Examples
 
@@ -59,10 +61,7 @@ defmodule PhxMediaLibrary.Transfer do
   @spec move(Media.t(), Ecto.Schema.t(), atom(), keyword()) :: {:ok, Media.t()} | {:error, term()}
   def move(%Media{} = media, model, collection_name, opts \\ []) do
     with {:ok, moved} <- add_again(media, model, collection_name, [replacing: media] ++ opts) do
-      media.disk
-      |> Config.storage_adapter()
-      |> StorageWrapper.delete_many(Media.owned_paths(media) -- Media.owned_paths(moved))
-
+      Media.delete_stored(Media.owned_files(media) -- Media.owned_files(moved))
       {:ok, moved}
     end
   end

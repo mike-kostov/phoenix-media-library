@@ -86,6 +86,13 @@ defmodule PhxMediaLibrary.TestPost do
       collection(:no_position, strip_metadata: :gps),
       collection(:no_editor, strip_metadata: :editor_meta),
       collection(:camera_only, strip_metadata: [:gps, :editor_meta]),
+      # Conversions on another disk than the original (spec 09).
+      collection(:split_disks,
+        disk: :local,
+        conversions_disk: :memory,
+        webp: true,
+        responsive: [widths: [160, 320]]
+      ),
       collection(:color_placeholder, placeholder: :color),
       collection(:big_placeholder, placeholder: [size: 48]),
       collection(:no_placeholder, placeholder: false),

@@ -88,7 +88,7 @@ defmodule PhxMediaLibrary.ResponsiveImages do
 
   defp generate_from(media, conversion, opts, source_path) do
     processor = Config.image_processor()
-    storage = Config.storage_adapter(media.disk)
+    storage = media |> Media.disk_of(conversion) |> Config.storage_adapter()
     widths = Keyword.get(opts, :widths) || Config.responsive_image_widths()
 
     with {:ok, image} <- processor.open(source_path),
@@ -101,7 +101,8 @@ defmodule PhxMediaLibrary.ResponsiveImages do
       formats = variant_formats(media, conversion)
 
       reuses_original? =
-        conversion != nil and same_shape_as_original?(media, orig_width, orig_height) and
+        conversion != nil and Media.conversions_disk(media) == media.disk and
+          same_shape_as_original?(media, orig_width, orig_height) and
           formats(media, nil) == Enum.map(formats, &elem(&1, 0))
 
       made =
@@ -262,7 +263,7 @@ defmodule PhxMediaLibrary.ResponsiveImages do
           variants
           |> Enum.sort_by(& &1["width"])
           |> Enum.map(fn %{"width" => width, "path" => path} ->
-            url = UrlGenerator.url_for_path(media, path)
+            url = UrlGenerator.url_for_path(media, path, conversion: conversion)
             "#{url} #{width}w"
           end)
 

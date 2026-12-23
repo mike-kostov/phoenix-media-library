@@ -619,14 +619,13 @@ defmodule PhxMediaLibrary.MediaAdder do
 
     # Build media attributes (checksum is computed during streaming below)
     # Merge source URL into custom_properties if present
-    custom_props =
-      case file_info do
-        %{source_url: url} when is_binary(url) ->
-          Map.put(adder.custom_properties, "source_url", url)
+    conversions_disk =
+      opts[:conversions_disk] || Model.conversions_disk(adder.model, collection_name)
 
-        _ ->
-          adder.custom_properties
-      end
+    custom_props =
+      adder.custom_properties
+      |> put_source_url(file_info)
+      |> Media.put_conversions_disk(conversions_disk, disk)
 
     mediable_type = Model.mediable_type(adder.model)
 
@@ -681,6 +680,11 @@ defmodule PhxMediaLibrary.MediaAdder do
       {:ok, struct(Media, Map.put(attrs, :id, record_id(opts)))}
     end
   end
+
+  defp put_source_url(properties, %{source_url: url}) when is_binary(url),
+    do: Map.put(properties, "source_url", url)
+
+  defp put_source_url(properties, _file_info), do: properties
 
   # The same Pipeline steps repairs use, on the media before it is inserted:
   # each stores its files and returns its changes in the struct
@@ -860,9 +864,8 @@ defmodule PhxMediaLibrary.MediaAdder do
       end
 
     with {:error, _} <- result do
-      storage = Config.storage_adapter(derived.disk)
-      kept = if replacing, do: Media.owned_paths(replacing), else: []
-      StorageWrapper.delete_many(storage, Media.owned_paths(derived) -- kept)
+      kept = if replacing, do: Media.owned_files(replacing), else: []
+      Media.delete_stored(Media.owned_files(derived) -- kept)
       result
     end
   end

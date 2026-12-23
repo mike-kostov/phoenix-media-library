@@ -82,8 +82,10 @@ defmodule PhxMediaLibrary.Health do
   """
   @spec check(Media.t(), keyword()) :: [issue()]
   def check(%Media{} = media, opts \\ []) do
-    storage = Config.storage_adapter(media.disk)
-    present = media |> Media.owned_paths() |> Enum.filter(&StorageWrapper.exists?(storage, &1))
+    present =
+      for {disk, path} <- Media.owned_files(media),
+          disk |> Config.storage_adapter() |> StorageWrapper.exists?(path),
+          do: path
 
     if present == [] do
       [:no_files]

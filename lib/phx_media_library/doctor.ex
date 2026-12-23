@@ -72,7 +72,7 @@ defmodule PhxMediaLibrary.Doctor do
 
   # Metadata first: placeholders are compared with its dimensions.
   @image_targets [:metadata, :webp, :avif, :conversions, :responsive, :placeholders]
-  @rebuild_targets @image_targets ++ [:originals, :videos]
+  @rebuild_targets @image_targets ++ [:originals, :videos, :conversions_disk]
 
   @examples 5
 
@@ -147,7 +147,9 @@ defmodule PhxMediaLibrary.Doctor do
     `:conversions`, `:responsive`, `:placeholders`; and `:metadata`, to
     extract again what was extracted before. `:originals` removes from the
     stored originals what `strip_metadata:` says, which can't be undone (see
-    `PhxMediaLibrary.Pipeline.strip_original/2`). `:videos` extracts for videos:
+    `PhxMediaLibrary.Pipeline.strip_original/2`). `:conversions_disk` moves
+    conversions to the disk now set for them (see
+    `PhxMediaLibrary.Pipeline.move_conversions/2`). `:videos` extracts for videos:
     it needs FFmpeg, and reads each file whole into memory on storage without
     local files (S3)
   - `:conversions`: with `:rebuild` of `:conversions`, only these names
@@ -337,16 +339,16 @@ defmodule PhxMediaLibrary.Doctor do
   @spec clean(keyword()) :: {:ok, [map()]} | {:error, term()}
   def clean(opts \\ []) do
     with {:ok, disks} <- clean_disks(opts[:disk]) do
-      {:ok, Enum.map(disks, &clean_disk(&1, opts))}
+      # All files before their owners: one uploaded in between is then not in
+      # the list, instead of in it without an owner.
+      files = Enum.map(disks, &stored_files(&1, Keyword.get(opts, :files, true)))
+      owned = if Enum.any?(files, &match?({:ok, _}, &1)), do: owned_locally()
+
+      {:ok, Enum.zip_with(disks, files, &clean_disk(&1, orphaned_files(&1, &2, owned), opts))}
     end
   end
 
-  defp clean_disk(disk, opts) do
-    files =
-      if Keyword.get(opts, :files, true),
-        do: orphaned_files(disk),
-        else: {:skipped, :not_requested}
-
+  defp clean_disk(disk, files, opts) do
     records = if Keyword.get(opts, :records, true), do: orphaned_records(disk, opts), else: []
     if opts[:force], do: delete_orphans(disk, files, records)
     %{disk: disk, files: files, records: records}
@@ -365,45 +367,84 @@ defmodule PhxMediaLibrary.Doctor do
     end
   end
 
-  defp orphaned_files(disk) do
-    config = Config.disk_config(disk)
+  defp stored_files(_disk, false), do: {:skipped, :not_requested}
 
-    case {config[:adapter], config[:root]} do
-      {PhxMediaLibrary.Storage.Disk, root} when is_binary(root) ->
-        if File.dir?(root),
-          do: {:ok, local_orphans(disk, root)},
-          else: {:skipped, {:no_root, root}}
+  defp stored_files(disk, true) do
+    case local_root(disk) do
+      {:ok, root} ->
+        if File.dir?(root), do: {:ok, files_in(root)}, else: {:skipped, {:no_root, root}}
 
-      {adapter, _root} ->
+      {:error, adapter} ->
         {:skipped, {:unsupported_adapter, adapter}}
     end
   end
 
-  defp local_orphans(disk, root) do
-    stored =
-      root
-      |> Path.join("**/*")
-      |> Path.wildcard()
-      |> Enum.filter(&File.regular?/1)
-      |> MapSet.new(&Path.relative_to(&1, root))
+  defp files_in(root),
+    do: root |> Path.join("**/*") |> Path.wildcard() |> Enum.filter(&File.regular?/1)
 
-    owned =
-      from(m in Media, where: m.disk == ^to_string(disk))
-      |> batches([])
-      |> Enum.reduce(MapSet.new(), fn media, acc -> Enum.into(Media.owned_paths(media), acc) end)
+  defp orphaned_files(disk, {:ok, files}, owned) do
+    {:ok, root} = local_root(disk)
 
-    stored |> MapSet.difference(owned) |> Enum.sort()
+    {:ok,
+     files
+     |> Enum.reject(fn file -> Enum.any?(names(file), &(&1 in owned)) end)
+     |> Enum.map(&Path.relative_to(&1, root))
+     |> Enum.sort()}
+  end
+
+  defp orphaned_files(_disk, skipped, _owned), do: skipped
+
+  defp local_root(disk) do
+    config = Config.disk_config(disk)
+
+    case {config[:adapter], config[:root]} do
+      {PhxMediaLibrary.Storage.Disk, root} when is_binary(root) -> {:ok, root}
+      {adapter, _root} -> {:error, adapter}
+    end
+  end
+
+  # Where every file any media owns is on this machine. Two disks can have the
+  # same root, or one inside the other's, so a disk's files aren't only those
+  # of its own media.
+  defp owned_locally do
+    {:ok, disks} = clean_disks(nil)
+    roots = for disk <- disks, {:ok, root} <- [local_root(disk)], into: %{}, do: {"#{disk}", root}
+
+    if roots == %{},
+      do: MapSet.new(),
+      else:
+        for(
+          media <- batches(Media, []),
+          {disk, path} <- Media.owned_files(media),
+          root = roots[disk],
+          name <- root |> Path.join(path) |> names(),
+          into: MapSet.new(),
+          do: name
+        )
+  end
+
+  # A file is owned by its path, or as the same file under another path: one
+  # root can be a symlink to another. The path alone is still right after a job
+  # has replaced the file. Some file systems have no inodes.
+  defp names(path) do
+    case File.stat(path) do
+      {:ok, %{inode: inode, major_device: device}} when inode != 0 ->
+        [Path.expand(path), {device, inode}]
+
+      _missing_or_unknown ->
+        [Path.expand(path)]
+    end
   end
 
   # A record is orphaned only when none of its files exist: WebP-only media
   # (keep_original: false) has no original.
   defp orphaned_records(disk, opts) do
-    storage = Config.storage_adapter(disk)
-
     from(m in Media, where: m.disk == ^to_string(disk))
     |> batches(opts)
     |> Enum.reject(fn media ->
-      media |> Media.owned_paths() |> Enum.any?(&StorageWrapper.exists?(storage, &1))
+      Enum.any?(Media.owned_files(media), fn {disk, path} ->
+        disk |> Config.storage_adapter() |> StorageWrapper.exists?(path)
+      end)
     end)
   end
 
@@ -594,11 +635,26 @@ defmodule PhxMediaLibrary.Doctor do
     # Cleaned without an image processor.
     targets = if image?(media), do: targets ++ [:originals], else: targets
 
+    targets =
+      if :conversions in targets and Pipeline.moves_conversions?(media),
+        do: [:conversions_disk | targets],
+        else: targets
+
     conversions = Keyword.get(opts, :conversions, [])
     for what <- targets, what in rebuild, do: {:rebuild, what, conversions}
   end
 
+  defp run_steps(_media, [], totals), do: totals
+
+  # The media as it is now: its batch may have been read minutes ago.
   defp run_steps(media, steps, totals) do
+    case Config.repo().reload(media) do
+      nil -> totals
+      media -> do_run_steps(media, steps, totals)
+    end
+  end
+
+  defp do_run_steps(media, steps, totals) do
     {_media, totals} =
       Enum.reduce(steps, {media, totals}, fn step, {media, totals} ->
         case run_step(media, step) do
@@ -641,6 +697,9 @@ defmodule PhxMediaLibrary.Doctor do
 
   defp run_step(media, {:rebuild, :originals, _}),
     do: continue(media, Pipeline.strip_original(media))
+
+  defp run_step(media, {:rebuild, :conversions_disk, _}),
+    do: continue(media, Pipeline.move_conversions(media))
 
   defp run_step(media, {:rebuild, :webp, _}), do: continue(media, Pipeline.webp(media))
   defp run_step(media, {:rebuild, :avif, _}), do: continue(media, Pipeline.avif(media))

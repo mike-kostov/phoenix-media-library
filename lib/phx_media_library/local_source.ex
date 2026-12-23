@@ -40,7 +40,8 @@ defmodule PhxMediaLibrary.LocalSource do
           result | {:error, term()}
         when result: term()
   def with_path(%Media{} = media, conversion, fun) when is_function(fun, 1) do
-    with_stored_path(media, PathGenerator.relative_path(media, conversion), fun)
+    path = PathGenerator.relative_path(media, conversion)
+    with_stored_path(%{media | disk: Media.disk_of(media, conversion)}, path, fun)
   end
 
   @doc """
@@ -116,8 +117,8 @@ defmodule PhxMediaLibrary.LocalSource do
   end
 
   @doc """
-  Like `with_path/3`, for any file the media stores, by its storage path
-  (its WebP, a responsive variant, ...).
+  Like `with_path/3`, for any file on the media's `disk`, by its storage path
+  (its WebP, a responsive variant of the original, ...).
 
   ## Examples
 

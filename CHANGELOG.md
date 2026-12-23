@@ -72,6 +72,14 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
   point in `conversion.crop`. The point is in
   `custom_properties["focal_point"]`, which `update_custom_properties/2` now
   refuses to set.
+- **Conversions on another disk** (ADR-030): `conversions_disk: :public` on a
+  collection, in the config or in `to_collection/3` puts conversions and their
+  responsive sizes there, while the original stays on its `disk`, with its
+  full-size WebP and AVIF and its own responsive sizes. No migration: the disk
+  is recorded in `custom_properties["conversions_disk"]`, which only the
+  library sets. `doctor --rebuild --only conversions_disk` moves those of
+  stored media.
+  `Media.conversions_disk/1` and `Media.owned_files/1` say where the files are.
 - Private images can be shown in responsive sizes. `srcset/4` takes the
   options of `url/3`, and the image components, `<.media_video>`,
   `<.media_gallery>` and `MediaLive` take them as `url_opts`, such as
@@ -101,6 +109,12 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
   other. A job that ended after another, or an `update_alt_text/2` with media
   loaded earlier, wrote back what it had read: conversions, sizes or custom
   properties saved in between were lost from the record.
+- `mix phx_media_library.clean --force` deleted files in use when two local
+  disks had the same `root`, also through a symlink, or one had its `root`
+  inside the other's.
+- Renaming media on S3 (`doctor --rename`) stops at a file it can't read. It
+  took any error for a missing file, updated the record and left the file
+  behind under its old name.
 - `MediaLive` keeps its options when `send_update/3` names only some of them.
   The others went back to their defaults, `conversion` included.
 - `cache_bust: true` no longer adds to a presigned S3 URL, which S3 then

@@ -198,8 +198,9 @@ media preloaded, 0.10 may have left files in storage. On a local disk,
   `max_pixels` and dimension limits, so `complete_external_upload/4` can
   return those errors. They also get their metadata, WebP, AVIF, variants
   and placeholder.
-- **Custom properties** can't set `avif`, `webp`, `webp_width` or
-  `webp_height`, which name the library's own files. You get
+- **Custom properties** can't set `avif`, `webp`, `webp_width`,
+  `webp_height`, `conversions_disk` or `cropped_at`, which the library keeps
+  about its own files. You get
   `{:error, {:reserved_properties, keys}}`. `update_custom_properties/2` also
   refuses `focal_point`. If your app keeps a value of its own there, move it to
   another name: one like `%{"x" => 0.3, "y" => 0.2}` now changes how
@@ -292,6 +293,7 @@ document renderer runs as another user.
 | Feature | Where |
 |---|---|
 | Focal points: `set_focal_point/2`, and `crop:` on conversions | [Focal points](collections-and-conversions.md#focal-points) |
+| Conversions on another disk: `conversions_disk:` | [Storage](storage.md#conversions-on-another-disk) |
 | Signed responsive images and posters: `srcset/4`, `poster_url/2`, `url_opts` on the components | [Private images](storage.md#private-images) |
 | `strip_metadata:`, what uploaded images keep | [Phone photos](collections-and-conversions.md#phone-photos-and-their-metadata) |
 | `doctor --rebuild --only metadata`, `originals` or `videos` | [Advanced](advanced.md#check-and-repair-the-doctor) |

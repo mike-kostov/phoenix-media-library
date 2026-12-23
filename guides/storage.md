@@ -371,6 +371,50 @@ media_collections do
 end
 ```
 
+## Conversions on another disk
+
+Conversions and their responsive sizes can be on another disk than the
+original, such as originals in a private bucket and thumbnails in a public one:
+
+```elixir
+media_collections do
+  collection :photos, disk: :private, conversions_disk: :public do
+    convert :thumb, width: 300, height: 300, fit: :cover
+    convert :preview, width: 1200
+  end
+end
+```
+
+For the whole app, set `config :phx_media_library, conversions_disk: :public`;
+for one upload, pass `conversions_disk:` to `to_collection/3`.
+
+| On the conversions disk | On the media's own disk |
+|---|---|
+| Conversions, and their responsive sizes | The original |
+| | Its WebP and AVIF, and its responsive sizes |
+| | A video's poster |
+
+Files that show the whole picture stay with the original, so it never becomes
+public by accident. Pages for everyone should therefore ask for a conversion:
+
+```heex
+<.responsive_img media={@photo} conversion={:preview} />
+```
+
+Media remembers the disk its conversions were stored on. After changing the
+setting, move the conversions of stored media; their URLs change:
+
+```bash
+mix phx_media_library.doctor --rebuild --only conversions_disk --dry-run
+mix phx_media_library.doctor --rebuild --only conversions_disk --collection photos
+```
+
+It moves the conversions of every media item it is run for, also of one that
+was uploaded with a `conversions_disk:` of its own. If you keep some private
+that way, narrow the run. After an error or an interrupted run, repeat it. When
+a run is killed while it deletes the old files of an item, some of them can
+stay behind.
+
 ## Multiple disks
 
 You can define as many disks as you need, for example a local disk for

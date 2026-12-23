@@ -16,6 +16,9 @@ defmodule PhxMediaLibrary.Collection do
 
   - `:name`: the collection name atom (e.g. `:images`, `:documents`)
   - `:disk`: storage disk override for this collection
+  - `:conversions_disk`: the disk its conversions and their responsive sizes
+    are stored on. `nil` (default) uses `config :phx_media_library,
+    :conversions_disk`, else the media's own disk
   - `:accepts`: list of accepted MIME types (e.g. `["image/jpeg", "image/png"]`)
   - `:single_file`: when `true`, only one file is kept in this collection (default: `false`)
   - `:max_files`: maximum number of files allowed in the collection
@@ -59,6 +62,7 @@ defmodule PhxMediaLibrary.Collection do
   defstruct [
     :name,
     :disk,
+    :conversions_disk,
     :accepts,
     :single_file,
     :max_files,
@@ -85,6 +89,7 @@ defmodule PhxMediaLibrary.Collection do
   @type t :: %__MODULE__{
           name: atom(),
           disk: atom() | nil,
+          conversions_disk: atom() | nil,
           accepts: [String.t()] | nil,
           single_file: boolean(),
           max_files: pos_integer() | nil,
@@ -113,6 +118,7 @@ defmodule PhxMediaLibrary.Collection do
   ## Options
 
   - `:disk` - Storage disk to use
+  - `:conversions_disk` - Disk for its conversions (default: global `:conversions_disk`, else the media's own)
   - `:accepts` - List of accepted MIME types
   - `:single_file` - Only keep one file (default: false)
   - `:max_files` - Maximum number of files
@@ -155,6 +161,7 @@ defmodule PhxMediaLibrary.Collection do
     %__MODULE__{
       name: name,
       disk: Keyword.get(opts, :disk),
+      conversions_disk: Keyword.get(opts, :conversions_disk),
       accepts: Keyword.get(opts, :accepts),
       single_file: Keyword.get(opts, :single_file, false),
       max_files: Keyword.get(opts, :max_files),

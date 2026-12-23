@@ -23,6 +23,7 @@ defmodule PhxMediaLibrary.Config do
   |---|---|---|
   | `:repo` | required | Your `Ecto.Repo` |
   | `:default_disk` | `:local` | The disk media is stored on, unless a collection or upload says otherwise |
+  | `:conversions_disk` | the media's own | The disk conversions and their responsive sizes are stored on, unless a collection or upload says otherwise |
   | `:disks` | none | Named disks: `adapter:` plus its options (`PhxMediaLibrary.Storage.Disk`, `PhxMediaLibrary.Storage.S3`, ...) |
   | `:mediable_id_type` | `:binary_id` | Column type of `mediable_id`: `:binary_id`, `:integer` or `:string` |
   | `:file_naming` | `:semantic` | Stored filenames: `:semantic`, `:slug` or `:random` (`PhxMediaLibrary.FileName`) |
@@ -62,6 +63,18 @@ defmodule PhxMediaLibrary.Config do
   def default_disk do
     Application.get_env(:phx_media_library, :default_disk, :local)
   end
+
+  @doc """
+  The disk conversions are stored on, or `nil` for the media's own.
+
+  ## Examples
+
+      PhxMediaLibrary.Config.conversions_disk()
+      #=> :public
+
+  """
+  @spec conversions_disk() :: atom() | nil
+  def conversions_disk, do: Application.get_env(:phx_media_library, :conversions_disk)
 
   @doc """
   Get configuration for a specific disk.

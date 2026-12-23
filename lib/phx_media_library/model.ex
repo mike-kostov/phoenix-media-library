@@ -525,6 +525,22 @@ defmodule PhxMediaLibrary.Model do
   end
 
   @doc """
+  The disk for the conversions of `collection_name`: the collection's
+  `conversions_disk:` setting, else the configured one, else `nil` for the
+  media's own. Read when media is added; stored media knows its own
+  (`PhxMediaLibrary.Media.conversions_disk/1`).
+
+  ## Examples
+
+      PhxMediaLibrary.Model.conversions_disk(post, :photos)
+      #=> :public
+
+  """
+  @spec conversions_disk(target(), atom() | String.t()) :: atom() | String.t() | nil
+  def conversions_disk(target, collection_name),
+    do: override(target, collection_name, :conversions_disk) || Config.conversions_disk()
+
+  @doc """
   Media already preloaded on `model` through its `has_media` associations,
   so callers can skip the database. Uses the collection's own association
   (`has_media(:images)`) when loaded, else the general `has_media()` one.

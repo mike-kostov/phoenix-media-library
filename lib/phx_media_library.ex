@@ -192,6 +192,9 @@ defmodule PhxMediaLibrary do
   ## Options
 
   - `:disk` - Override the storage disk for this media
+  - `:conversions_disk` - Store its conversions on this disk (default: the
+    collection's `conversions_disk:`, else the configured one, else the
+    media's own)
 
   Raises `ArgumentError` if the model doesn't declare the collection.
 
@@ -895,7 +898,8 @@ defmodule PhxMediaLibrary do
 
   ## Options
 
-  - `:disk`: store the copy on this disk (default: the target collection's)
+  - `:disk`, `:conversions_disk`: store the copy, and its conversions, on
+    these disks (default: the target collection's)
 
   ## Examples
 
@@ -917,7 +921,8 @@ defmodule PhxMediaLibrary do
 
   ## Options
 
-  - `:disk`: move it to this disk (default: the target collection's)
+  - `:disk`, `:conversions_disk`: move it, and its conversions, to these
+    disks (default: the target collection's)
 
   ## Examples
 
@@ -1115,6 +1120,8 @@ defmodule PhxMediaLibrary do
   ## Optional options
 
   - `:disk`: storage disk (must match the one used for `presigned_upload/3`)
+  - `:conversions_disk`: the disk for its conversions (default: the
+    collection's)
   - `:custom_properties`: user-defined metadata map, with the same refused
     keys as `with_custom_properties/2`
   - `:checksum`: pre-computed checksum (e.g. from client-side hashing).
@@ -1236,7 +1243,9 @@ defmodule PhxMediaLibrary do
       mime_type: file_info.mime_type,
       disk: to_string(disk),
       size: file_info.size,
-      custom_properties: Keyword.get(opts, :custom_properties, %{}),
+      custom_properties:
+        (opts[:custom_properties] || %{})
+        |> Media.put_conversions_disk(conversions_disk(model, collection_name, opts), disk),
       metadata: Map.put(file_info.metadata, "original_file_name", file_info.filename),
       processing_finished_at:
         if(!MediaAdder.job_for_stored?(model, file_info.mime_type, collection_name),
@@ -1249,6 +1258,9 @@ defmodule PhxMediaLibrary do
       checksum_algorithm: if(checksum, do: algorithm)
     }
   end
+
+  defp conversions_disk(model, collection_name, opts),
+    do: opts[:conversions_disk] || Model.conversions_disk(model, collection_name)
 
   # Every path generator puts the media's UUID in the folder that holds the
   # file (Default, Flat, DateBased, Tenant).
