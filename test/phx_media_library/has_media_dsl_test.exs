@@ -843,6 +843,7 @@ defmodule PhxMediaLibrary.HasMediaDSLTest do
     test "returns a path for local disk media when adapter implements path/2" do
       # The Disk adapter implements the optional path/2 callback.
       # We verify function_exported? detects it correctly.
+      Code.ensure_loaded!(PhxMediaLibrary.Storage.Disk)
       assert function_exported?(PhxMediaLibrary.Storage.Disk, :path, 2)
 
       media = %Media{
