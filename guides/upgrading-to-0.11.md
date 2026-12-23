@@ -153,9 +153,8 @@ After restoring an item, rebuild it with `--id`, and clean its original as
 below.
 
 If you store phone videos, correct their recorded sizes too. It also makes
-their posters again. This needs
-FFmpeg, and on S3 it downloads each video whole into memory, so choose the
-machine for it:
+their posters again. This needs FFmpeg, and on S3 it downloads each video whole
+into memory, so choose the machine for it:
 
 ```bash
 mix phx_media_library.doctor --rebuild --only videos
@@ -201,8 +200,8 @@ media preloaded, 0.10 may have left files in storage. On a local disk,
   and placeholder.
 - **Custom properties** can't set `avif`, `webp`, `webp_width`,
   `webp_height`, `conversions_disk` or `cropped_at`, which the library keeps
-  about its own files. You get
-  `{:error, {:reserved_properties, keys}}`. `update_custom_properties/2` also
+  about its own files. You get `{:error, {:reserved_properties, keys}}`.
+  `update_custom_properties/2` also
   refuses `focal_point`. If your app keeps a value of its own there, move it to
   another name: one like `%{"x" => 0.3, "y" => 0.2}` now changes how
   conversions are cropped when they are made again.

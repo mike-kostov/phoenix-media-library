@@ -15,6 +15,11 @@ Done: everything agreed for 0.10.0 is in `docs/specs/02-release-0.10.0.md`
 and `docs/plans/02-release-0.10.0.md`, published to Hex 2026-10-13. Checked
 before release in three apps: two on Postgres, one on SQLite.
 
+## 0.11.0
+
+Done: specs 03 to 10, with the breaking changes of ADR-028 (declared
+collections) and ADR-029 (uploaded images without metadata).
+
 ## After 0.10.0
 
 Trials on real services:

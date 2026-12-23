@@ -1,6 +1,6 @@
 # Spec 08: Where a conversion is cropped
 
-Status: for 0.11.0, asked for by Mike on 2026-12-23.
+Status: done for 0.11.0, asked for by Mike on 2026-12-23.
 
 A conversion that fills a box (`fit: :cover` or `:crop`, with a width and a
 height) is cut from the middle of the image. A face or a product near the edge
