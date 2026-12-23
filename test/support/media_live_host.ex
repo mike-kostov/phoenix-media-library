@@ -34,6 +34,11 @@ defmodule PhxMediaLibrary.MediaLiveHost do
   end
 
   @impl true
+  def handle_info({:send_update, assigns}, socket) do
+    send_update(PhxMediaLibrary.MediaLive, [id: "post-media"] ++ assigns)
+    {:noreply, socket}
+  end
+
   def handle_info({PhxMediaLibrary.MediaLive, message}, socket) do
     send(socket.assigns.test_pid, {:media_live, message})
     {:noreply, socket}

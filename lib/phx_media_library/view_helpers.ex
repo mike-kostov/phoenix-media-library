@@ -39,6 +39,8 @@ if Code.ensure_loaded?(Phoenix.Component) do
     - `priority` - the page's main image: loads immediately and first
     - `class` - CSS classes
     - `placeholder` - Show the stored placeholder while loading (default: true)
+    - `url_opts` - options of `PhxMediaLibrary.url/3` for every URL, e.g.
+      `[signed: true, expires_in: 300]` for private files
     - All other attributes are passed through to the img tag
 
     ## Examples
@@ -57,6 +59,7 @@ if Code.ensure_loaded?(Phoenix.Component) do
     attr(:priority, :boolean, default: false, doc: "the page's main image: load first")
     attr(:class, :string, default: nil)
     attr(:placeholder, :boolean, default: true)
+    attr(:url_opts, :list, default: [], doc: "options of PhxMediaLibrary.url/3")
     attr(:rest, :global)
 
     @spec media_img(map()) :: Phoenix.LiveView.Rendered.t()
@@ -66,7 +69,7 @@ if Code.ensure_loaded?(Phoenix.Component) do
 
       ~H"""
       <img
-        src={PhxMediaLibrary.url(@media, @conversion)}
+        src={PhxMediaLibrary.url(@media, @conversion, @url_opts)}
         alt={@alt}
         width={@width}
         height={@height}
@@ -105,6 +108,8 @@ if Code.ensure_loaded?(Phoenix.Component) do
     - `priority` - the page's main image (hero): loads immediately and first
     - `class` - CSS classes
     - `placeholder` - Show blur placeholder (default: true)
+    - `url_opts` - options of `PhxMediaLibrary.url/3` for every URL, e.g.
+      `[signed: true, expires_in: 300]` for private files
 
     ## Examples
 
@@ -127,21 +132,22 @@ if Code.ensure_loaded?(Phoenix.Component) do
     attr(:loading, :string, default: "lazy")
     attr(:priority, :boolean, default: false, doc: "the page's main image: load first")
     attr(:placeholder, :boolean, default: true)
+    attr(:url_opts, :list, default: [], doc: "options of PhxMediaLibrary.url/3")
     attr(:rest, :global)
 
     @spec responsive_img(map()) :: Phoenix.LiveView.Rendered.t()
 
     def responsive_img(assigns) do
       assigns = assigns |> with_image_defaults() |> with_loading() |> with_sizes()
-      %{media: media, conversion: conversion} = assigns
+      %{media: media, conversion: conversion, url_opts: url_opts} = assigns
 
-      {sources, srcset} = format_sources(media, conversion)
+      {sources, srcset} = format_sources(media, conversion, url_opts)
 
       assigns =
         assigns
         |> assign(:sources, sources)
         |> assign(:srcset, srcset)
-        |> assign(:src, PhxMediaLibrary.url(media, conversion))
+        |> assign(:src, PhxMediaLibrary.url(media, conversion, url_opts))
         |> assign(:placeholder_style, placeholder_style(media, conversion))
 
       ~H"""
@@ -188,7 +194,7 @@ if Code.ensure_loaded?(Phoenix.Component) do
     - `media` (required) - The media item to render
     - `caption` - Caption text (default: `custom_properties["caption"]`)
     - `conversion`, `sizes`, `alt`, `width`, `height`, `loading`,
-      `priority`, `placeholder` - as for `responsive_img/1`
+      `priority`, `placeholder`, `url_opts` - as for `responsive_img/1`
     - `class` - CSS classes for the image
     - `figure_class`, `caption_class` - CSS classes for the figure and the
       caption
@@ -216,6 +222,7 @@ if Code.ensure_loaded?(Phoenix.Component) do
     attr(:loading, :string, default: "lazy")
     attr(:priority, :boolean, default: false)
     attr(:placeholder, :boolean, default: true)
+    attr(:url_opts, :list, default: [], doc: "options of PhxMediaLibrary.url/3")
     attr(:class, :string, default: nil)
     attr(:figure_class, :string, default: nil)
     attr(:caption_class, :string, default: nil)
@@ -239,6 +246,7 @@ if Code.ensure_loaded?(Phoenix.Component) do
           loading={@loading}
           priority={@priority}
           placeholder={@placeholder}
+          url_opts={@url_opts}
           class={@class}
           {@rest}
         />
@@ -264,6 +272,8 @@ if Code.ensure_loaded?(Phoenix.Component) do
     - `loading`, `priority` - as for `media_img/1`
     - `class` - CSS classes for the img element
     - `placeholder` - Show the stored placeholder while loading (default: true)
+    - `url_opts` - options of `PhxMediaLibrary.url/3` for every URL, e.g.
+      `[signed: true, expires_in: 300]` for private files
     - `sources` - List of source configurations
 
     ## Examples
@@ -287,6 +297,7 @@ if Code.ensure_loaded?(Phoenix.Component) do
     attr(:priority, :boolean, default: false, doc: "the page's main image: load first")
     attr(:class, :string, default: nil)
     attr(:placeholder, :boolean, default: true)
+    attr(:url_opts, :list, default: [], doc: "options of PhxMediaLibrary.url/3")
     attr(:sources, :list, default: [])
     attr(:rest, :global)
 
@@ -294,7 +305,9 @@ if Code.ensure_loaded?(Phoenix.Component) do
 
     def picture(assigns) do
       assigns = assigns |> with_image_defaults() |> with_loading() |> with_sizes()
-      {format_sources, srcset} = format_sources(assigns.media, assigns.conversion)
+
+      {format_sources, srcset} =
+        format_sources(assigns.media, assigns.conversion, assigns.url_opts)
 
       assigns =
         assigns
@@ -306,13 +319,13 @@ if Code.ensure_loaded?(Phoenix.Component) do
         <%= for source <- @sources do %>
           <source
             media={source[:media]}
-            srcset={PhxMediaLibrary.srcset(@media, source[:conversion])}
+            srcset={PhxMediaLibrary.srcset(@media, source[:conversion], nil, @url_opts)}
             sizes={@sizes}
           />
         <% end %>
         <source :for={source <- @format_sources} type={source.type} srcset={source.srcset} sizes={@sizes} />
         <img
-          src={PhxMediaLibrary.url(@media, @conversion)}
+          src={PhxMediaLibrary.url(@media, @conversion, @url_opts)}
           srcset={@srcset}
           sizes={@srcset && @sizes}
           alt={@alt}
@@ -335,7 +348,7 @@ if Code.ensure_loaded?(Phoenix.Component) do
     # <img> serves the last, safe format; every other format the image has
     # becomes a source, with its variants, or its full-size file when it has
     # none. With one format there are no sources (0.9's markup).
-    defp format_sources(%Media{} = media, conversion) do
+    defp format_sources(%Media{} = media, conversion, url_opts) do
       served = extension(UrlGenerator.served_path(media, conversion))
       full_size = full_size_paths(media, conversion)
 
@@ -344,10 +357,11 @@ if Code.ensure_loaded?(Phoenix.Component) do
               Enum.uniq(ResponsiveImages.formats(media, conversion) ++ Map.keys(full_size)),
             format != served,
             srcset =
-              Media.srcset(media, conversion, format) || full_size_url(media, full_size[format]),
+              Media.srcset(media, conversion, format, url_opts) ||
+                full_size_url(media, full_size[format], url_opts),
             do: %{type: MIME.type(format), srcset: srcset}
 
-      {sources, Media.srcset(media, conversion, served)}
+      {sources, Media.srcset(media, conversion, served, url_opts)}
     end
 
     # The full-size file in each format: the original's AVIF and WebP, or a
@@ -367,8 +381,10 @@ if Code.ensure_loaded?(Phoenix.Component) do
       |> Map.new(&{extension(&1), &1})
     end
 
-    defp full_size_url(_media, nil), do: nil
-    defp full_size_url(media, path), do: UrlGenerator.url_for_path(media, path)
+    defp full_size_url(_media, nil, _url_opts), do: nil
+
+    defp full_size_url(media, path, url_opts),
+      do: UrlGenerator.url_for_path(media, path, url_opts)
 
     defp extension(path), do: path |> Path.extname() |> String.trim_leading(".")
 

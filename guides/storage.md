@@ -174,6 +174,31 @@ to choose another), sent as an ASCII `filename` plus the exact UTF-8
 part of the signature; unsigned download URLs use the stored name, since
 anyone could change it.
 
+### Private images
+
+`srcset/4` and the components sign every URL they give when you pass them the
+same options:
+
+```heex
+<.responsive_img media={@photo} url_opts={[signed: true, expires_in: 300]} />
+<.media_video media={@clip} url_opts={[signed: true, expires_in: 3600]} />
+```
+
+```elixir
+PhxMediaLibrary.srcset(photo, :preview, nil, signed: true, expires_in: 300)
+PhxMediaLibrary.poster_url(clip, signed: true, expires_in: 300)
+```
+
+Choose an `expires_in` longer than the page stays open: a lazy image asks for
+its file only when it is scrolled to. A signed URL is new each time the page
+is rendered, so browsers don't reuse the file they already have. On a local
+disk, keep the files out of `priv/static` and mount the plug with
+`require_signed: true`.
+
+The plug sends whole files, not the parts of one a browser asks for. Safari
+needs those to play a video, so keep private videos on S3. The in-memory
+adapter for tests doesn't sign.
+
 ### Content types on S3
 
 The adapter stores each file with its content type. Images, videos, audio and PDFs open in the browser. Everything else, SVG and HTML

@@ -264,6 +264,12 @@ aws s3 cp s3://my-bucket/ s3://my-bucket/ --recursive \
   --content-type image/svg+xml --content-disposition attachment
 ```
 
+### Video posters
+
+`media.responsive_images["poster"]` no longer has a `"url"` for new videos.
+If your code reads it, call `PhxMediaLibrary.poster_url/2`, which also works
+for videos already stored.
+
 ### Custom storage adapters
 
 - `put/3` gets the original's `:content_type` in its options. Files made from
@@ -282,6 +288,7 @@ document renderer runs as another user.
 
 | Feature | Where |
 |---|---|
+| Signed responsive images and posters: `srcset/4`, `poster_url/2`, `url_opts` on the components | [Private images](storage.md#private-images) |
 | `strip_metadata:`, what uploaded images keep | [Phone photos](collections-and-conversions.md#phone-photos-and-their-metadata) |
 | `doctor --rebuild --only metadata`, `originals` or `videos` | [Advanced](advanced.md#check-and-repair-the-doctor) |
 | Compile warnings for undeclared collections | [Collections & conversions](collections-and-conversions.md#collections) |

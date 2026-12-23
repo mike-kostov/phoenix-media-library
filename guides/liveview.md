@@ -147,6 +147,7 @@ That's it. You get:
 | `compact`        | boolean | false   | Compact single-line drop zone layout               |
 | `columns`        | integer | 4       | Gallery grid columns (2-6)                         |
 | `conversion`     | atom    | nil     | Conversion for gallery thumbnails                  |
+| `url_opts`       | keyword | []      | `url/3` options for the thumbnails, e.g. `[signed: true]` ([Private images](storage.md#private-images)) |
 | `show_gallery`   | boolean | true    | Show the gallery below the upload zone             |
 | `class`          | string  | nil     | Additional CSS classes on the outer wrapper        |
 | `upload_class`   | string  | nil     | CSS classes on the drop zone wrapper               |
@@ -654,6 +655,7 @@ write the markup yourself:
 |---|---|
 | A file's URL, or a variant's (`width:`) | `PhxMediaLibrary.url/3` |
 | `srcset` in one format | `PhxMediaLibrary.srcset(media, conversion, "avif")` |
+| A video's poster frame | `PhxMediaLibrary.poster_url/2` |
 | The formats a source has | `PhxMediaLibrary.ResponsiveImages.formats(media, conversion)` |
 | `width` and `height` | `Media.dimensions/2` |
 | The placeholder as inline CSS | `PhxMediaLibrary.ViewHelpers.placeholder_style/2` |

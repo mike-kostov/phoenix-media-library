@@ -78,26 +78,29 @@ if Code.ensure_loaded?(Phoenix.LiveComponent) do
     # Lifecycle
     # ===========================================================================
 
+    # Optional attrs.
+    @defaults %{
+      max_file_size: nil,
+      max_entries: nil,
+      responsive: false,
+      upload_label: nil,
+      upload_sublabel: nil,
+      compact: false,
+      columns: 4,
+      conversion: nil,
+      url_opts: [],
+      show_gallery: true,
+      class: nil,
+      upload_class: nil,
+      gallery_class: nil,
+      button_class: nil
+    }
+
     @impl true
     def update(assigns, socket) do
-      # Apply defaults for optional attrs
-      assigns =
-        assigns
-        |> Map.put_new(:max_file_size, nil)
-        |> Map.put_new(:max_entries, nil)
-        |> Map.put_new(:responsive, false)
-        |> Map.put_new(:upload_label, nil)
-        |> Map.put_new(:upload_sublabel, nil)
-        |> Map.put_new(:compact, false)
-        |> Map.put_new(:columns, 4)
-        |> Map.put_new(:conversion, nil)
-        |> Map.put_new(:show_gallery, true)
-        |> Map.put_new(:class, nil)
-        |> Map.put_new(:upload_class, nil)
-        |> Map.put_new(:gallery_class, nil)
-        |> Map.put_new(:button_class, nil)
-
-      socket = assign(socket, assigns)
+      # A send_update/3 may name only some options: the others stay as they are.
+      defaults = Map.drop(@defaults, Map.keys(socket.assigns))
+      socket = assign(socket, Map.merge(defaults, assigns))
       collection_name = socket.assigns.collection
 
       # Also in the first, disconnected render, so a wrong name fails the page
@@ -315,6 +318,7 @@ if Code.ensure_loaded?(Phoenix.LiveComponent) do
               <._gallery_card
                 media={media}
                 conversion={@conversion}
+                url_opts={@url_opts}
                 myself={@myself}
               />
             </div>
@@ -527,6 +531,7 @@ if Code.ensure_loaded?(Phoenix.LiveComponent) do
 
     attr(:media, :any, required: true)
     attr(:conversion, :atom, default: nil)
+    attr(:url_opts, :list, default: [])
     attr(:myself, :any, required: true)
 
     defp _gallery_card(assigns) do
@@ -553,7 +558,7 @@ if Code.ensure_loaded?(Phoenix.LiveComponent) do
         ]}>
           <%= if @is_image do %>
             <img
-              src={media_url(@media, @conversion)}
+              src={media_url(@media, @conversion, @url_opts)}
               alt={@media.file_name}
               class="w-full h-full object-cover"
               loading="lazy"
@@ -784,12 +789,9 @@ if Code.ensure_loaded?(Phoenix.LiveComponent) do
 
     defp image_media?(_), do: false
 
-    defp media_url(media, conversion) do
-      if conversion && Media.has_conversion?(media, conversion) do
-        PhxMediaLibrary.url(media, conversion)
-      else
-        PhxMediaLibrary.url(media)
-      end
+    defp media_url(media, conversion, url_opts) do
+      conversion = if conversion && Media.has_conversion?(media, conversion), do: conversion
+      PhxMediaLibrary.url(media, conversion, url_opts)
     end
 
     defp file_type_icon(mime_type) do
