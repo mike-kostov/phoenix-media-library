@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-23
+
+Fixes only, with no migration. If you run the doctor with `--strict`, for
+example before a deploy, it can now fail on lost files that it missed before.
+
 ### Fixed
 - **An iPhone's HDR photo stays one for libvips** after its metadata is
   removed. Its gain map was kept, but the numbers for it were written in a form
@@ -1508,7 +1513,8 @@ explicitly before upgrading to 0.8.
   - `mix phx_media_library.clean` finds and removes orphaned files
   - `mix phx_media_library.gen.migration` generates custom migrations
 
-[Unreleased]: https://github.com/mike-kostov/phoenix-media-library/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/mike-kostov/phoenix-media-library/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/mike-kostov/phoenix-media-library/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/mike-kostov/phoenix-media-library/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/mike-kostov/phoenix-media-library/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/mike-kostov/phoenix-media-library/compare/v0.9.0...v0.10.0

@@ -18,7 +18,7 @@ end
 defmodule PhxMediaLibrary.MixProject do
   use Mix.Project
 
-  @version "0.11.0"
+  @version "0.11.1"
   @source_url "https://github.com/mike-kostov/phoenix-media-library"
 
   def project do
