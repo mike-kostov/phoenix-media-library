@@ -156,9 +156,9 @@ $ mix phx_media_library.doctor --id <uuid>   # one media item
 $ bin/media_doctor --regenerate --yes        # in a release (mix phx_media_library.gen.release)
 ```
 
-It finds media with no files left, missing derivatives, lost metadata,
-checksum mismatches (`--deep`) and records whose parent is gone. Repairs
-show their plan and ask first. It can also run daily by itself, from
+It finds media with no files left, lost originals, missing derivatives, lost
+metadata, checksum mismatches (`--deep`) and records whose parent is gone.
+Repairs show their plan and ask first. It can also run daily by itself, from
 config:
 
 ```elixir

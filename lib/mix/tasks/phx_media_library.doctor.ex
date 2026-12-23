@@ -10,8 +10,9 @@ defmodule Mix.Tasks.PhxMediaLibrary.Doctor do
 
   ## What it checks
 
-    * **Files.** Media with no files left (error); missing conversions,
-      WebP, AVIF, responsive variants or placeholders (repairable).
+    * **Files.** Media with no files left, or without the original while
+      copies made from it remain (errors); missing conversions, WebP, AVIF,
+      responsive variants or placeholders (repairable).
     * **Metadata.** Images without dimensions, e.g. from the EXIF-date bug
       before 0.8.4 (repairable).
     * **Names.** Files not stored under their collection's `file_naming`,

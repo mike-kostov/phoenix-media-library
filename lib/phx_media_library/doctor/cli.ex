@@ -55,6 +55,7 @@ defmodule PhxMediaLibrary.Doctor.CLI do
 
   @labels %{
     no_files: "Media with no files left",
+    missing_original: "The original file is gone, only copies made from it are left",
     checksum_mismatch: "Checksum mismatch",
     missing_conversions: "Missing conversions",
     missing_poster: "Lost video poster",
@@ -71,6 +72,7 @@ defmodule PhxMediaLibrary.Doctor.CLI do
 
   @hints %{
     no_files: "--fix deletes these records",
+    missing_original: "restore these files from a backup",
     checksum_mismatch: "restore these files from a backup",
     missing_conversions: "--regenerate",
     missing_poster: "--regenerate",
@@ -190,7 +192,7 @@ defmodule PhxMediaLibrary.Doctor.CLI do
 
   defp report_issues(io, report, _opts) do
     # Errors first, then repairable issues in the order repairs run.
-    [:no_files, :checksum_mismatch | Doctor.repairable()]
+    [:no_files, :missing_original, :checksum_mismatch | Doctor.repairable()]
     |> Enum.uniq()
     |> Enum.filter(&Map.has_key?(report.counts, &1))
     |> Enum.each(&report_kind(io, &1, report.counts[&1], report.examples[&1]))

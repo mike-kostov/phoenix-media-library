@@ -17,6 +17,7 @@ defmodule PhxMediaLibrary.Health do
   | Issue                          | Severity   | Repair                        |
   |--------------------------------|------------|-------------------------------|
   | `:no_files`                    | error      | delete the record (`--fix`)   |
+  | `:missing_original`            | error      | none, restore from backup     |
   | `:checksum_mismatch`           | error      | none, restore from backup     |
   | `:missing_poster`              | repairable | `Pipeline.poster/2`           |
   | `{:missing_conversions, names}`| repairable | `Pipeline.conversions/2`      |
@@ -32,9 +33,10 @@ defmodule PhxMediaLibrary.Health do
 
   Missing derivatives are only reported when there is something to
   rebuild them from: the original, or the served WebP when
-  `keep_original: false` deleted the original (spec 02, B14). A missing
-  WebP needs the original. A video's poster is reported when it is lost, not
-  when the video never had one.
+  `keep_original: false` deleted the original (spec 02, B14). When both are
+  gone, that is `:missing_original`. A missing WebP needs the original. A
+  video's poster is reported when it is lost, not when the video never had
+  one.
   """
 
   import Ecto.Query
@@ -53,6 +55,7 @@ defmodule PhxMediaLibrary.Health do
   @typedoc "A problem found by `check/2`."
   @type issue ::
           :no_files
+          | :missing_original
           | :checksum_mismatch
           | :missing_poster
           | {:missing_conversions, [String.t()]}
@@ -96,14 +99,18 @@ defmodule PhxMediaLibrary.Health do
 
       poster = poster_issue(media, present, original?)
 
+      # The served WebP stands in for the original, which may have been deleted.
+      whole? = original? or (media.custom_properties || %{})["webp"] in present
+
       # What new files are made from (LocalSource.with_source/2). A lost poster
       # is made again first.
       source? =
         if Media.video?(media),
           do: poster != nil or Media.poster_path(media) in present,
-          else: original? or (media.custom_properties || %{})["webp"] in present
+          else: whole?
 
       [
+        unless(whole?, do: original_issue(media)),
         checksum_issue(media, opts),
         poster,
         conversions_issue(media, present, source?),
@@ -145,11 +152,11 @@ defmodule PhxMediaLibrary.Health do
 
   """
   @spec error?(issue()) :: boolean()
-  def error?(issue), do: issue in [:no_files, :checksum_mismatch]
+  def error?(issue), do: issue in [:no_files, :missing_original, :checksum_mismatch]
 
   @doc """
-  Repair one issue. `:no_files` deletes the record; `:checksum_mismatch`
-  can't be repaired.
+  Repair one issue. `:no_files` deletes the record; `:missing_original` and
+  `:checksum_mismatch` can't be repaired.
 
   ## Examples
 
@@ -174,6 +181,7 @@ defmodule PhxMediaLibrary.Health do
   def repair(media, :needs_rename), do: Pipeline.rename(media)
   def repair(media, :original_not_dropped), do: Pipeline.drop_original(media)
   def repair(media, :no_files), do: Media.permanently_delete(media)
+  def repair(_media, :missing_original), do: {:error, :not_repairable}
   def repair(_media, :checksum_mismatch), do: {:error, :not_repairable}
 
   @doc """
@@ -235,6 +243,20 @@ defmodule PhxMediaLibrary.Health do
   end
 
   # -- Individual checks -------------------------------------------------------
+
+  # exists?/2 also says no when the storage can't be reached, so it is asked
+  # again in a way that tells the two apart.
+  defp original_issue(media) do
+    whole = [PathGenerator.relative_path(media, nil), (media.custom_properties || %{})["webp"]]
+
+    gone? =
+      for {disk, path} <- Media.owned_files(media), path in whole do
+        disk |> Config.storage_adapter() |> StorageWrapper.stat(path, 1)
+      end
+      |> Enum.all?(&(&1 in [{:error, :not_found}, {:error, :enoent}]))
+
+    if gone?, do: :missing_original
+  end
 
   defp checksum_issue(media, opts) do
     if Keyword.get(opts, :deep) == true and is_binary(media.checksum) and
