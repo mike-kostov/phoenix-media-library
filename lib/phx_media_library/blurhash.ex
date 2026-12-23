@@ -128,7 +128,9 @@ defmodule PhxMediaLibrary.Blurhash do
     end
 
     # Open a file path or pass through an already-open Vix image.
-    defp open_image(path) when is_binary(path), do: Image.open(path)
+    defp open_image(path) when is_binary(path),
+      do: PhxMediaLibrary.ImageProcessor.Image.open_file(path)
+
     defp open_image(image), do: {:ok, image}
 
     # Ensure the image has exactly 3 bands (RGB).  RGBA and other multi-band

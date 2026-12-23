@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   were lost but a conversion or a smaller size was left, it said "no issues".
   Only a backup brings such a file back, so no repair touches it. With
   `--strict`, the doctor now exits with 1 for them.
+- **Images whose path has square brackets**, such as `photo[1].jpg`, are
+  processed. They were stored, but without dimensions or any sizes, and
+  without the check against `max_pixels` and the collection's dimension
+  limits. Files uploaded through LiveView have a temporary path, so they
+  weren't affected.
 
 ## [0.11.0] - 2026-12-23
 

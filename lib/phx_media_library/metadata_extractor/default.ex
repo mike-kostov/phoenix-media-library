@@ -67,7 +67,7 @@ defmodule PhxMediaLibrary.MetadataExtractor.Default do
     alias Vix.Vips.Image, as: VipsImage
 
     defp extract_image(file_path, base) do
-      case Image.open(file_path) do
+      case PhxMediaLibrary.ImageProcessor.Image.open_file(file_path) do
         {:ok, image} ->
           {width, height} = shown_dimensions(image)
           has_alpha = Image.has_alpha?(image)
