@@ -7,7 +7,8 @@ defmodule PhxMediaLibrary.Import do
   size, pixels, dimensions, file naming), several at a time. The rows are
   then written with `insert_all` in batches, and every derivative (WebP,
   AVIF, the original's variants, conversions, placeholders) is made
-  afterwards by one background job per row, which writes its row once.
+  afterwards by one background job per row, which writes its row once. Only a
+  video's poster is made here, while its file is at hand.
   `docs/ideas/db-performance.md` measured 4,000 to 6,000 rows/s and 3 to
   5 kB of WAL per row this way, against 20 to 26 kB per upload.
 

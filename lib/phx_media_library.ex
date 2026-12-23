@@ -1234,6 +1234,8 @@ defmodule PhxMediaLibrary do
         _ -> sent_checksum(opts)
       end
 
+    stored = %Media{mime_type: file_info.mime_type, collection_name: to_string(collection_name)}
+
     %{
       uuid: uuid_from_path(storage_path),
       collection_name: to_string(collection_name),
@@ -1248,7 +1250,7 @@ defmodule PhxMediaLibrary do
         |> Media.put_conversions_disk(conversions_disk(model, collection_name, opts), disk),
       metadata: Map.put(file_info.metadata, "original_file_name", file_info.filename),
       processing_finished_at:
-        if(!MediaAdder.job_for_stored?(model, file_info.mime_type, collection_name),
+        if(!MediaAdder.job_for_stored?(model, stored),
           do: DateTime.truncate(DateTime.utc_now(), :second)
         ),
       mediable_type: Model.mediable_type(model),

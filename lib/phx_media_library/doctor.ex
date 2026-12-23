@@ -24,7 +24,7 @@ defmodule PhxMediaLibrary.Doctor do
 
   import Ecto.Query
 
-  alias PhxMediaLibrary.{Config, Health, Media, Pipeline, StorageWrapper, Telemetry}
+  alias PhxMediaLibrary.{Config, Health, LocalSource, Media, Pipeline, StorageWrapper, Telemetry}
 
   @typedoc "An issue kind, as in `PhxMediaLibrary.Health`."
   @type kind :: atom()
@@ -33,8 +33,8 @@ defmodule PhxMediaLibrary.Doctor do
   The result of `check/1`:
 
   - `:checked`: media items checked
-  - `:images`: of those, images (what `:rebuild` acts on)
-  - `:videos`: of those, videos (what `rebuild: [:videos]` acts on)
+  - `:images`: of those, images
+  - `:rebuild`: per target given as `:rebuild`, how many media items it applies to
   - `:counts`: media items per issue kind
   - `:examples`: up to five per kind, `%{id, mediable_type, collection_name, file_name, detail}`
   - `:orphans`: media of deleted parent records, per type (`nil` when not checked)
@@ -45,7 +45,7 @@ defmodule PhxMediaLibrary.Doctor do
   @type report :: %{
           checked: non_neg_integer(),
           images: non_neg_integer(),
-          videos: non_neg_integer(),
+          rebuild: %{atom() => pos_integer()},
           counts: %{kind() => pos_integer()},
           examples: %{kind() => [map()]},
           orphans: %{String.t() => [term()]} | nil,
@@ -59,6 +59,7 @@ defmodule PhxMediaLibrary.Doctor do
   @repair_order [
     :missing_metadata,
     :needs_rename,
+    :missing_poster,
     :missing_webp,
     :missing_avif,
     :missing_conversions,
@@ -72,9 +73,20 @@ defmodule PhxMediaLibrary.Doctor do
 
   # Metadata first: placeholders are compared with its dimensions.
   @image_targets [:metadata, :webp, :avif, :conversions, :responsive, :placeholders]
+
+  # The poster first: the others are made from it. Metadata is part of :videos,
+  # as it may download the file.
+  @video_targets [:videos, :conversions, :responsive, :placeholders]
   @rebuild_targets @image_targets ++ [:originals, :videos, :conversions_disk]
 
   @examples 5
+  @nothing_checked %{
+    checked: 0,
+    images: 0,
+    rebuild: %{},
+    counts: %{},
+    examples: %{}
+  }
 
   @doc """
   Check media and return a report.
@@ -88,6 +100,7 @@ defmodule PhxMediaLibrary.Doctor do
   - `:files`: run the per-media checks (default `true`)
   - `:orphans`: check for media of deleted parents (default `true`, `false` with `:id`)
   - `:backlog`: count the soft-delete backlog (default `true`, `false` with `:id`)
+  - `:rebuild`: targets of `repair/1`, to count the media they apply to
   - `:batch_size`, `:pause`: see the module docs
 
   Returns `{:error, {:invalid_id, id}}` or `{:error, {:not_found, id}}` for
@@ -106,7 +119,7 @@ defmodule PhxMediaLibrary.Doctor do
       files =
         if Keyword.get(opts, :files, true),
           do: check_files(query, opts),
-          else: %{checked: 0, images: 0, videos: 0, counts: %{}, examples: %{}}
+          else: @nothing_checked
 
       {orphans, unknown} =
         if Keyword.get(opts, :orphans, not single?), do: check_orphans(), else: {nil, []}
@@ -149,9 +162,10 @@ defmodule PhxMediaLibrary.Doctor do
     stored originals what `strip_metadata:` says, which can't be undone (see
     `PhxMediaLibrary.Pipeline.strip_original/2`). `:conversions_disk` moves
     conversions to the disk now set for them (see
-    `PhxMediaLibrary.Pipeline.move_conversions/2`). `:videos` extracts for videos:
-    it needs FFmpeg, and reads each file whole into memory on storage without
-    local files (S3)
+    `PhxMediaLibrary.Pipeline.move_conversions/2`). `:videos` extracts the
+    metadata of videos, also of those added without it, and makes their
+    posters, before anything else is made from them: it needs FFmpeg, and reads
+    each file whole into memory on storage without local files (S3)
   - `:conversions`: with `:rebuild` of `:conversions`, only these names
   - the filters and batching options of `check/1`
 
@@ -545,19 +559,24 @@ defmodule PhxMediaLibrary.Doctor do
   defp check_files(query, opts) do
     query
     |> batches(opts)
-    |> Enum.reduce(%{checked: 0, images: 0, videos: 0, counts: %{}, examples: %{}}, fn media,
-                                                                                       acc ->
+    |> Enum.reduce(@nothing_checked, fn media, acc ->
       issues = Health.check(media, deep: opts[:deep] == true)
 
       acc
       |> Map.update!(:checked, &(&1 + 1))
       |> Map.update!(:images, &if(image?(media), do: &1 + 1, else: &1))
-      |> Map.update!(:videos, &if(video?(media), do: &1 + 1, else: &1))
+      |> Map.update!(:rebuild, &count_rebuild(&1, media, Keyword.get(opts, :rebuild, [])))
       |> add_issues(media, issues)
     end)
     |> Map.update!(:examples, fn examples ->
       Map.new(examples, fn {k, v} -> {k, Enum.reverse(v)} end)
     end)
+  end
+
+  defp count_rebuild(counts, media, rebuild) do
+    for {:rebuild, what, _} <- rebuild_steps(media, rebuild, []),
+        reduce: counts,
+        do: (counts -> Map.update(counts, what, 1, &(&1 + 1)))
   end
 
   defp add_issues(acc, media, issues) do
@@ -627,8 +646,8 @@ defmodule PhxMediaLibrary.Doctor do
   defp rebuild_steps(media, rebuild, opts) do
     targets =
       cond do
-        PhxMediaLibrary.DocumentRenderer.image_source?(media.mime_type) -> @image_targets
-        video?(media) -> [:videos]
+        Media.video?(media) -> video_targets(media, rebuild)
+        Media.image_source?(media) -> @image_targets
         true -> []
       end
 
@@ -643,6 +662,11 @@ defmodule PhxMediaLibrary.Doctor do
     conversions = Keyword.get(opts, :conversions, [])
     for what <- targets, what in rebuild, do: {:rebuild, what, conversions}
   end
+
+  # Without a poster there is nothing to make the others from, unless :videos
+  # makes it first.
+  defp video_targets(media, rebuild),
+    do: if(Media.image_source?(media) or :videos in rebuild, do: @video_targets, else: [])
 
   defp run_steps(_media, [], totals), do: totals
 
@@ -687,13 +711,14 @@ defmodule PhxMediaLibrary.Doctor do
   defp run_step(%{metadata: %{"extracted_at" => _}} = media, {:rebuild, :metadata, _}),
     do: continue(media, Pipeline.metadata(media))
 
-  defp run_step(%{metadata: %{"extracted_at" => _}} = media, {:rebuild, :videos, _}) do
+  defp run_step(media, {:rebuild, :metadata, _}), do: {:ok, media}
+
+  # One fetch of the video for both.
+  defp run_step(media, {:rebuild, :videos, _}) do
     if Config.video_processor().available?(),
-      do: continue(media, Pipeline.metadata(media)),
+      do: continue(media, LocalSource.with_path(media, nil, &rebuild_video(media, &1))),
       else: {:error, :ffmpeg_not_available}
   end
-
-  defp run_step(media, {:rebuild, what, _}) when what in [:metadata, :videos], do: {:ok, media}
 
   defp run_step(media, {:rebuild, :originals, _}),
     do: continue(media, Pipeline.strip_original(media))
@@ -714,6 +739,21 @@ defmodule PhxMediaLibrary.Doctor do
 
   defp run_step(media, issue), do: continue(media, Health.repair(media, issue))
 
+  # The poster is made also when the metadata can't be read, as on upload.
+  # Videos sent straight to storage have neither yet.
+  defp rebuild_video(media, path) do
+    {media, result} =
+      case Pipeline.metadata(media, source: path) do
+        {:ok, media} -> {media, :ok}
+        error -> {media, error}
+      end
+
+    case Pipeline.poster(media, source: path) do
+      {:error, _} = error -> error
+      _made -> result
+    end
+  end
+
   defp continue(_media, {:error, _} = error), do: error
   defp continue(media, _ok_or_skip), do: {:ok, Config.repo().reload!(media)}
 
@@ -721,5 +761,4 @@ defmodule PhxMediaLibrary.Doctor do
   defp kind(kind), do: kind
 
   defp image?(media), do: String.starts_with?(media.mime_type || "", "image/")
-  defp video?(media), do: String.starts_with?(media.mime_type || "", "video/")
 end

@@ -62,6 +62,13 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
   stored stay as they are.
 
 ### Added
+- **Video thumbnails.** A video gets the conversions its collection declares,
+  with their responsive sizes and a placeholder, made from its poster frame in
+  the background. It needs FFmpeg, as posters do; without it nothing changes.
+  Imported videos get a poster too. If you don't want them, leave videos out of
+  the conversion's `collections:`, and set `placeholder: false` on theirs. For
+  videos already stored, `doctor --regenerate` makes the conversions from their
+  poster, and `doctor --rebuild --only videos` makes missing posters first.
 - **Focal points.** `set_focal_point(media, {0.3, 0.2})` keeps that point of an
   image in its cropped conversions (`fit: :cover` or `:crop`), and makes them
   again in the background; `nil` removes it. For every image, a conversion's
@@ -136,6 +143,8 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
   `srcset` said; `max_dimension: 100` made a 56x75 WebP instead of 75x100;
   and the WebP needed the browser to turn it. Dimension limits compare the
   size as shown. Media already stored needs `doctor --rebuild`.
+- The plan of `doctor --rebuild` counts PDFs. It rebuilt them, but listed only
+  images, and did nothing when there were only PDFs.
 - The `width` and `height` of a portrait phone video are those of the video
   as shown. They were swapped, unlike the poster's. Videos already stored
   need `doctor --rebuild --only videos`.

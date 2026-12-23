@@ -287,9 +287,11 @@ defmodule PhxMediaLibrary.Model do
   3. `config :phx_media_library, formats:`, else the global `avif:`
   4. `[:webp]`
 
-  Files libvips can't convert (SVG, video) keep their own format,
+  Files libvips can't convert (SVG) keep their own format,
   `[original: []]`, unless the conversion lists formats itself. A PDF with
-  a renderer counts as its first page, a PNG: `:original` is `:png`.
+  a renderer counts as its first page, a PNG: `:original` is `:png`. A
+  video's conversions are made from its poster, a JPEG: there `:original` is
+  `:jpg`.
 
   ## Examples
 
@@ -303,35 +305,37 @@ defmodule PhxMediaLibrary.Model do
   @spec formats(target(), atom() | String.t(), String.t() | nil, Conversion.t() | nil) ::
           Config.formats()
   def formats(target, collection_name, mime_type, conversion \\ nil) do
+    still = still_format(mime_type, conversion)
+
     formats =
-      cond do
-        match?(%Conversion{formats: [_ | _]}, conversion) ->
-          conversion.formats
+      conversion_formats(conversion) ||
+        if still || convertible?(mime_type),
+          do: collection_formats(collection(target, collection_name)),
+          else: [original: []]
 
-        # A struct built without Conversion.new/2.
-        match?(%Conversion{format: f} when f != nil, conversion) ->
-          Config.normalize_formats!([conversion.format])
-
-        not convertible?(mime_type) ->
-          [original: []]
-
-        true ->
-          collection_formats(collection(target, collection_name))
-      end
-
-    # A PDF's conversions are made from its first page, a PNG.
-    if DocumentRenderer.renderable?(mime_type),
-      do: Enum.map(formats, &page_format/1),
-      else: formats
+    if still, do: Enum.map(formats, &original_as(&1, still)), else: formats
   end
 
-  defp page_format({:original, opts}), do: {:png, opts}
-  defp page_format(format), do: format
+  # What the conversions of other files are made from: a video's poster, a
+  # JPEG, or a PDF's first page, a PNG.
+  defp still_format("video/" <> _, %Conversion{}), do: :jpg
+
+  defp still_format(mime_type, _conversion),
+    do: if(DocumentRenderer.renderable?(mime_type), do: :png)
+
+  defp conversion_formats(%Conversion{formats: [_ | _] = formats}), do: formats
+
+  # A struct built without Conversion.new/2.
+  defp conversion_formats(%Conversion{format: format}) when format != nil,
+    do: Config.normalize_formats!([format])
+
+  defp conversion_formats(_none), do: nil
+
+  defp original_as({:original, opts}, format), do: {format, opts}
+  defp original_as(format, _format), do: format
 
   defp convertible?(mime_type),
-    do:
-      PhxMediaLibrary.Webp.convertible?(mime_type) or mime_type == "image/webp" or
-        DocumentRenderer.renderable?(mime_type)
+    do: PhxMediaLibrary.Webp.convertible?(mime_type) or mime_type == "image/webp"
 
   defp collection_formats(%Collection{formats: [_ | _] = formats}), do: formats
 

@@ -9,7 +9,6 @@ defmodule PhxMediaLibrary.Conversions do
   alias PhxMediaLibrary.{
     Config,
     Conversion,
-    DocumentRenderer,
     LocalSource,
     Media,
     Model,
@@ -109,10 +108,10 @@ defmodule PhxMediaLibrary.Conversions do
   end
 
   # What the job makes, as changes for the final update, and how it ended.
-  # Files that aren't images (or PDFs with a renderer) have nothing to make;
-  # placeholders alone never fail the job.
+  # Media without an image to make them from (Media.image_source?/1) has
+  # nothing to make; placeholders alone never fail the job.
   defp run(media, conversions) do
-    if DocumentRenderer.image_source?(media.mime_type) do
+    if Media.image_source?(media) do
       make = fn source -> TempFiles.with_dir(&run(media, conversions, source, &1)) end
 
       case LocalSource.with_source(media, make) do

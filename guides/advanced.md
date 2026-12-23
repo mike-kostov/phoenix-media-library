@@ -85,7 +85,8 @@ Each file is checked like an upload (type, size, pixels, dimensions) and
 stored, several at a time. The rows are written with `insert_all` in
 batches of 1,000 (`batch_size:`), and everything derived (WebP, AVIF,
 variants, conversions, placeholders) is made afterwards by one background
-job per row, which writes its row once. Imported media reads `:queued`
+job per row, which writes its row once. Only a video's poster is made with the
+import, one FFmpeg run per video. Imported media reads `:queued`
 in `Media.processing_status/1` until its job ran. Entries take the
 sources of `add/2`, plus `filename:`, `custom_properties:` and `disk:`.
 A failed entry is returned with its error and leaves no files; the import
@@ -147,7 +148,7 @@ bin/media_doctor --regenerate --yes     # in the release
 
 ```bash
 mix phx_media_library.doctor                       # report
-mix phx_media_library.doctor --regenerate          # missing conversions, WebP, AVIF, variants, placeholders
+mix phx_media_library.doctor --regenerate          # missing conversions, WebP, AVIF, variants, placeholders, video posters
 mix phx_media_library.doctor --reextract           # missing metadata (dimensions, EXIF)
 mix phx_media_library.doctor --rename              # move files to their collection's file_naming (URLs change)
 mix phx_media_library.doctor --drop-originals      # where WebP keep_original: false
@@ -160,10 +161,11 @@ After changing settings, `--rebuild` regenerates derivatives and metadata
 that already exist, all or
 `--only metadata,conversions,webp,avif,responsive,placeholders`
 (`--conversion thumb` for one conversion). `--only videos` reads the metadata
-of videos again, `--only conversions_disk` moves conversions to the disk now
-set for them, and `--only originals` removes from stored originals what
-`strip_metadata:` says, which can't be undone; a plain `--rebuild` does
-none of the three. Narrow any run with `--model`, `--collection` or `--disk`. `--strict` exits with status 1 when it finds
+of videos and makes their posters again, `--only conversions_disk` moves
+conversions to the disk now set for them, and `--only originals` removes from
+stored originals what `strip_metadata:` says, which can't be undone; a plain
+`--rebuild` does none of the three. Narrow any run with `--model`,
+`--collection` or `--disk`. `--strict` exits with status 1 when it finds
 errors, for scheduled jobs.
 
 ### The doctor on a schedule

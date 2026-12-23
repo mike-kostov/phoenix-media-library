@@ -152,7 +152,8 @@ model no longer declares, and media in the trash, whose records keep it too.
 After restoring an item, rebuild it with `--id`, and clean its original as
 below.
 
-If you store phone videos, correct their recorded sizes too. This needs
+If you store phone videos, correct their recorded sizes too. It also makes
+their posters again. This needs
 FFmpeg, and on S3 it downloads each video whole into memory, so choose the
 machine for it:
 
@@ -274,6 +275,15 @@ aws s3 cp s3://my-bucket/ s3://my-bucket/ --recursive \
 If your code reads it, call `PhxMediaLibrary.poster_url/2`, which also works
 for videos already stored.
 
+### Video thumbnails
+
+If your server has FFmpeg, videos now get the conversions their collection
+declares, made from the poster. That is more files and background work per
+video. To keep a conversion from them, put videos in their own collection and
+name the others in the conversion's `collections:`; `placeholder: false` on the
+videos' collection leaves out the placeholder. Videos already stored get theirs
+from `doctor --regenerate`.
+
 ### Custom storage adapters
 
 - `put/3` gets the original's `:content_type` in its options. Files made from
@@ -293,6 +303,7 @@ document renderer runs as another user.
 | Feature | Where |
 |---|---|
 | Focal points: `set_focal_point/2`, and `crop:` on conversions | [Focal points](collections-and-conversions.md#focal-points) |
+| Video thumbnails: conversions made from a video's poster | [Video thumbnails](collections-and-conversions.md#video-thumbnails) |
 | Conversions on another disk: `conversions_disk:` | [Storage](storage.md#conversions-on-another-disk) |
 | Signed responsive images and posters: `srcset/4`, `poster_url/2`, `url_opts` on the components | [Private images](storage.md#private-images) |
 | `strip_metadata:`, what uploaded images keep | [Phone photos](collections-and-conversions.md#phone-photos-and-their-metadata) |

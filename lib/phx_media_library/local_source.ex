@@ -63,8 +63,9 @@ defmodule PhxMediaLibrary.LocalSource do
   @doc """
   Call `fun` with a local image to make new files from: the original
   (see `with_image/2`), or, when `keep_original: false` deleted it, the
-  served WebP, which is then the only full copy. Returns
-  `{:error, :not_found}` without calling `fun` when neither is stored.
+  served WebP, which is then the only full copy. For a video it is the poster
+  frame. Returns `{:error, :not_found}` without calling `fun` when none is
+  stored.
 
   ## Examples
 
@@ -74,19 +75,23 @@ defmodule PhxMediaLibrary.LocalSource do
   @spec with_source(Media.t(), (String.t() -> result)) :: result | {:error, term()}
         when result: term()
   def with_source(%Media{} = media, fun) when is_function(fun, 1) do
+    if Media.video?(media),
+      do: with_existing(media, Media.poster_path(media), fun),
+      else: with_original_or_webp(media, fun)
+  end
+
+  defp with_original_or_webp(media, fun) do
     storage = Config.storage_adapter(media.disk)
-    webp = (media.custom_properties || %{})["webp"]
 
-    cond do
-      StorageWrapper.exists?(storage, PathGenerator.relative_path(media, nil)) ->
-        with_image(media, fun)
+    if StorageWrapper.exists?(storage, PathGenerator.relative_path(media, nil)),
+      do: with_image(media, fun),
+      else: with_existing(media, (media.custom_properties || %{})["webp"], fun)
+  end
 
-      is_binary(webp) and StorageWrapper.exists?(storage, webp) ->
-        with_stored_path(media, webp, fun)
-
-      true ->
-        {:error, :not_found}
-    end
+  defp with_existing(media, path, fun) do
+    if is_binary(path) and StorageWrapper.exists?(Config.storage_adapter(media.disk), path),
+      do: with_stored_path(media, path, fun),
+      else: {:error, :not_found}
   end
 
   @doc """

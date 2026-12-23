@@ -350,7 +350,8 @@ remove (`strip_metadata:`), the object is replaced, and the size and checksum
 of the media are the new ones; until this call, the bucket holds the file as
 it was sent, position included. The background job then
 makes everything the collection asks for, WebP and variants included. Other
-files are not downloaded: a video sent this way has no poster or duration.
+files are not downloaded: a video sent this way has no poster, thumbnails or
+duration until you [make them](collections-and-conversions.md#video-thumbnails).
 The original stays in storage even with `webp: [keep_original: false]`.
 
 Before 0.9 the upload was a presigned `PUT` returned by

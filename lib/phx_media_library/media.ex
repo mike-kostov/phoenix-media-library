@@ -426,7 +426,7 @@ defmodule PhxMediaLibrary.Media do
   # lost later, and the status will be this job's.
   defp conversions_to_crop(media) do
     conversions =
-      if DocumentRenderer.image_source?(media.mime_type),
+      if image_source?(media),
         do: Model.conversions(media, media.collection_name),
         else: []
 
@@ -548,6 +548,22 @@ defmodule PhxMediaLibrary.Media do
       do: disk
 
   def conversions_disk(%__MODULE__{disk: disk}), do: disk
+
+  @doc false
+  # Whether the media has an image to make conversions and a placeholder from:
+  # an image, a PDF a renderer can read, or a video with a poster. Its file is
+  # LocalSource.with_source/2.
+  @spec image_source?(t()) :: boolean()
+  def image_source?(%__MODULE__{} = media) do
+    DocumentRenderer.image_source?(media.mime_type) or
+      (video?(media) and poster_path(media) != nil and
+         PhxMediaLibrary.ImageProcessor.available?())
+  end
+
+  @doc false
+  @spec video?(t()) :: boolean()
+  def video?(%__MODULE__{mime_type: mime_type}),
+    do: String.starts_with?(mime_type || "", "video/")
 
   @doc false
   # `properties` of media on `disk`, recording the disk of its conversions when

@@ -80,6 +80,10 @@ Found with spec 08 (2026-12-23):
   has `revalidate: true` for it, which `Image.open/2` doesn't accept (image
   1.3.0) and `Vix.Vips.Image.new_from_file/2` does.
 
+Found with spec 10 (2026-12-23):
+- `has_media_dsl_test.exs:846` asks `function_exported?` about a module it
+  doesn't load, so it fails in a rare test order.
+
 Database (`docs/ideas/db-performance.md`):
 - Retest fillfactor on the media table with the 0.10 write pattern: the
   100k rerun saw HOT updates at 20/s fall from 80% to 36–58%, as the
