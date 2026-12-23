@@ -17,6 +17,7 @@ defmodule PhxMediaLibrary.RefusingRepo do
 
   def rollback(reason), do: TestRepo.rollback(reason)
   def __adapter__, do: TestRepo.__adapter__()
+  def in_transaction?, do: TestRepo.in_transaction?()
   def get(queryable, id, opts \\ []), do: TestRepo.get(queryable, id, opts)
   def get!(queryable, id, opts \\ []), do: TestRepo.get!(queryable, id, opts)
   def reload!(struct, opts \\ []), do: TestRepo.reload!(struct, opts)
