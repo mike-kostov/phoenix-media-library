@@ -58,31 +58,41 @@ defmodule PhxMediaLibrary.FileMetadata.Hdr do
   XMP with only the numbers for a gain map, or `nil` when it has none. In the
   XMP of the picture itself, Google's readers also look for the gain map's
   size in bytes.
+
+  Apple's numbers stay as they were written: an iPhone writes elements, and
+  libvips finds nothing else in a JPEG. With `:short`, for a HEIC, whose XMP
+  can't grow, they become attributes, which Apple's readers take too.
   """
-  @spec xmp(binary(), pos_integer() | nil) :: binary() | nil
-  def xmp(xmp, gain_map_size \\ nil) do
+  @spec xmp(binary(), pos_integer() | nil, :as_written | :short) :: binary() | nil
+  def xmp(xmp, gain_map_size \\ nil, form \\ :as_written) do
     if byte_size(xmp) <= @max_xmp and xmp =~ ~r/hdrgm:|HDRGainMap:/ do
-      adobe = for name <- @adobe, values = values(xmp, "hdrgm:" <> name), do: {name, values}
-      apple = for name <- @apple, values = values(xmp, "HDRGainMap:" <> name), do: {name, values}
+      adobe =
+        for name <- @adobe, {_, values} <- [values(xmp, "hdrgm:" <> name)], do: {name, values}
+
+      apple = for name <- @apple, found = value(xmp, "HDRGainMap:" <> name), do: found
 
       if adobe != [] or apple != [],
-        do: packet([adobe(adobe, gain_map_size), apple(apple, xmp)])
+        do: packet([adobe(adobe, gain_map_size), apple(apple, xmp, form)])
     end
   end
 
   # A property is an attribute, an element, or an element with a list of three
-  # values, for red, green and blue.
+  # values, for red, green and blue. {:attribute | :element, values}, or nil.
   defp values(xmp, name) do
     attribute = ~r/\b#{name}\s{0,9}=\s{0,9}["'](#{@value})["']/
 
     with nil <- Regex.run(attribute, xmp, capture: :all_but_first),
          {_, _} = start <- :binary.match(xmp, "<#{name}>"),
          [_ | _] = found <- Regex.scan(~r/>\s*(#{@value})\s*</, content(xmp, start, name)) do
-      for [_, value] <- Enum.take(found, 3), do: value
+      {:element, for([_, value] <- Enum.take(found, 3), do: value)}
     else
-      [value] -> [value]
+      [value] -> {:attribute, [value]}
       _none -> nil
     end
+  end
+
+  defp value(xmp, name) do
+    with {form, [value | _]} <- values(xmp, name), do: {form, name, value}
   end
 
   # From the end of the opening tag to the start of the closing one.
@@ -138,30 +148,33 @@ defmodule PhxMediaLibrary.FileMetadata.Hdr do
     ]
   end
 
-  defp apple([], _xmp), do: {[], []}
+  defp apple([], _xmp, _form), do: {[], []}
 
-  defp apple(properties, xmp) do
-    # Says that this image is the gain map.
-    image =
-      if xmp =~ @apple_image do
-        [
-          ~s( xmlns:apdi="http://ns.apple.com/pixeldatainfo/1.0/"),
-          attribute("apdi:AuxiliaryImageType", @apple_image),
-          for(
-            name <- @apple_formats,
-            [value] <- [values(xmp, "apdi:" <> name)],
-            do: attribute("apdi:" <> name, value)
-          )
-        ]
-      else
-        []
-      end
+  defp apple(numbers, xmp, form) do
+    image = apple_image(xmp)
+    namespace = if image != [], do: ~s( xmlns:apdi="http://ns.apple.com/pixeldatainfo/1.0/")
+
+    {attributes, elements} =
+      Enum.split_with(image ++ numbers, fn {written, _name, _value} ->
+        form == :short or written == :attribute
+      end)
 
     {[
        ~s( xmlns:HDRGainMap="http://ns.apple.com/HDRGainMap/1.0/"),
-       image,
-       for({name, [value | _]} <- properties, do: attribute("HDRGainMap:" <> name, value))
-     ], []}
+       namespace || [],
+       for({_, name, value} <- attributes, do: attribute(name, value))
+     ], for({_, name, value} <- elements, do: "<#{name}>#{value}</#{name}>")}
+  end
+
+  # Says that this image is the gain map.
+  defp apple_image(xmp) do
+    if xmp =~ @apple_image do
+      form = if xmp =~ "<apdi:AuxiliaryImageType>", do: :element, else: :attribute
+      formats = for name <- @apple_formats, found = value(xmp, "apdi:" <> name), do: found
+      [{form, "apdi:AuxiliaryImageType", @apple_image} | formats]
+    else
+      []
+    end
   end
 
   defp attribute(name, value), do: ~s( #{name}="#{value}")

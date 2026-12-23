@@ -386,7 +386,7 @@ defmodule PhxMediaLibrary.FileMetadata.Heif do
 
   # The element around it is optional, and may have been left out.
   defp hdr_xmp(old) do
-    hdr = Hdr.xmp(old) || ""
+    hdr = Hdr.xmp(old, nil, :short) || ""
     short = String.replace(hdr, ~r/<\/?x:xmpmeta[^>]*>/, "")
     fits = Enum.find([hdr, short, ""], &(byte_size(&1) <= byte_size(old)))
     fill(fits, byte_size(old), ?\s)

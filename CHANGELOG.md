@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **An iPhone's HDR photo stays one for libvips** after its metadata is
+  removed. Its gain map was kept, but the numbers for it were written in a form
+  that libvips doesn't read; Apple's software did. Photos already stored that
+  way have lost nothing, but aren't changed back.
+
 ## [0.11.0] - 2026-12-23
 
 Upgrading from 0.10: update Elixir and `image`, and declare every collection
