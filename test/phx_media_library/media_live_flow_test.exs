@@ -62,6 +62,47 @@ defmodule PhxMediaLibrary.MediaLiveFlowTest do
     for media <- uploaded, do: assert(html =~ ~s(id="media-#{media.id}"))
   end
 
+  # A partial update used to put every option it didn't name back to its default.
+  test "url_opts sign the thumbnails, also after a send_update without them", %{post: post} do
+    disks = Application.fetch_env!(:phx_media_library, :disks)
+
+    signing =
+      Keyword.merge(disks[:local],
+        download_base_url: "/media",
+        secret_key_base: String.duplicate("s", 64)
+      )
+
+    default = Application.fetch_env!(:phx_media_library, :default_disk)
+    Application.put_env(:phx_media_library, :disks, Keyword.put(disks, :local, signing))
+    Application.put_env(:phx_media_library, :default_disk, :local)
+
+    on_exit(fn ->
+      Application.put_env(:phx_media_library, :disks, disks)
+      Application.put_env(:phx_media_library, :default_disk, default)
+    end)
+
+    png = create_temp_image(format: :png)
+    on_exit(fn -> File.rm(png) end)
+
+    {:ok, _} =
+      post |> PhxMediaLibrary.add(png) |> PhxMediaLibrary.to_collection(:images, disk: :local)
+
+    {view, html} = mount(post, :images, %{url_opts: [signed: true]})
+    assert html =~ ~r{<img[^>]+src="/media/[^"]+sign=}
+
+    send(view.pid, {:send_update, upload_label: "New"})
+    # The first render waits for the message, the second for the component's.
+    render(view)
+    assert render(view) =~ "New"
+
+    upload(view, [{"b.png", File.read!(png), "image/png"}])
+    html = view |> form("#post-media-upload-form") |> render_submit()
+
+    assert_receive {:media_live, {:uploaded, :images, [added]}}
+    assert html =~ added.uuid
+    refute html =~ ~r{<img[^>]+src="(?!/media/[^"]+sign=)}
+  end
+
   test "refuses files the collection doesn't accept", %{post: post} do
     {view, _html} = mount(post, :documents)
     {_input, [result]} = upload(view, [{"photo.png", "not really", "image/png"}])

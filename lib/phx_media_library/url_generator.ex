@@ -10,6 +10,7 @@ defmodule PhxMediaLibrary.UrlGenerator do
   - `:cache_bust`: `boolean`. When `true` and the media item has a stored
     checksum, appends a `?vsn={checksum[0..7]}` query parameter so that CDN
     edges serve a fresh object whenever the file changes. Defaults to `false`.
+    A presigned S3 URL gets none: S3 refuses a query it didn't sign.
 
   - `:signed`: `boolean`. When `true`, generates a signed/expiring URL.
     For S3 this is an AWS Signature V4 presigned GET URL. For local disk
@@ -145,15 +146,8 @@ defmodule PhxMediaLibrary.UrlGenerator do
 
   defp do_url(%Media{} = media, conversion, opts) do
     opts = with_download_name(opts, media)
-    {cache_bust, opts} = Keyword.pop(opts, :cache_bust, false)
-    {width, adapter_opts} = Keyword.pop(opts, :width)
-
-    storage = Config.storage_adapter(media.disk)
-    relative_path = variant_path(media, conversion, width) || served_path(media, conversion)
-
-    base_url = StorageWrapper.url(storage, relative_path, adapter_opts)
-
-    maybe_add_cache_bust(base_url, media.checksum, cache_bust)
+    path = variant_path(media, conversion, opts[:width]) || served_path(media, conversion)
+    url_for_path(media, path, opts)
   end
 
   # Downloads are named after the uploaded file, not the stored one.
@@ -204,20 +198,41 @@ defmodule PhxMediaLibrary.UrlGenerator do
 
   ## Options
 
-  Accepts `:cache_bust` with an explicit `checksum` string, or any
-  adapter-specific options.
+  Those of `url/3`, except `:width`; and `:cache_bust_checksum`, a checksum
+  to use for the fingerprint in place of the media's.
+
+  ## Examples
+
+      PhxMediaLibrary.UrlGenerator.url_for_path(media, "posts/42/uuid/poster.jpg", signed: true)
+      #=> "/media/posts/42/uuid/poster.jpg?exp=…&sign=…"
+
   """
   @spec url_for_path(Media.t(), String.t(), keyword()) :: String.t()
-  def url_for_path(%Media{disk: disk}, path, opts \\ []) do
-    {cache_bust_checksum, adapter_opts} = Keyword.pop(opts, :cache_bust_checksum)
+  def url_for_path(%Media{} = media, path, opts \\ []) do
+    {checksum, opts} = Keyword.pop(opts, :cache_bust_checksum)
+    {cache_bust, opts} = Keyword.pop(opts, :cache_bust, false)
 
-    storage = Config.storage_adapter(disk)
-    base_url = StorageWrapper.url(storage, path, adapter_opts)
+    media.disk
+    |> Config.storage_adapter()
+    |> StorageWrapper.url(path, Keyword.delete(opts, :width))
+    |> maybe_add_cache_bust(checksum || media.checksum, cache_bust || checksum != nil)
+  end
 
-    if cache_bust_checksum do
-      maybe_add_cache_bust(base_url, cache_bust_checksum, true)
-    else
-      base_url
+  @doc """
+  The URL of a video's poster frame, or `nil` when it has none. `opts` are
+  those of `url/3`, except `:width` and `:download`.
+
+  ## Examples
+
+      PhxMediaLibrary.UrlGenerator.poster_url(video, signed: true, expires_in: 300)
+      #=> "https://bucket.s3.amazonaws.com/...poster.jpg?X-Amz-Signature=..."
+
+  """
+  @spec poster_url(Media.t(), keyword()) :: String.t() | nil
+  def poster_url(%Media{responsive_images: images} = media, opts \\ []) do
+    case images do
+      %{"poster" => %{"path" => path}} when is_binary(path) -> url_for_path(media, path, opts)
+      _ -> nil
     end
   end
 
@@ -323,7 +338,11 @@ defmodule PhxMediaLibrary.UrlGenerator do
     # Signed URLs already carry a query string.
     suffix = binary_part(checksum, 0, min(8, byte_size(checksum)))
     separator = if String.contains?(url, "?"), do: "&", else: "?"
-    "#{url}#{separator}vsn=#{suffix}"
+
+    # A presigned S3 URL signs its whole query: anything added breaks it.
+    if String.contains?(url, "X-Amz-Signature="),
+      do: url,
+      else: "#{url}#{separator}vsn=#{suffix}"
   end
 
   defp maybe_add_cache_bust(url, _checksum, _cache_bust), do: url

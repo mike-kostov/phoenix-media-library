@@ -62,6 +62,13 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
   stored stay as they are.
 
 ### Added
+- Private images can be shown in responsive sizes. `srcset/4` takes the
+  options of `url/3`, and the image components, `<.media_video>`,
+  `<.media_gallery>` and `MediaLive` take them as `url_opts`, such as
+  `url_opts={[signed: true, expires_in: 300]}`: every URL they render is
+  signed. `cache_bust: true` works there too.
+- `poster_url/2` gives the URL of a video's poster frame, with the options of
+  `url/3`.
 - Compiling a model warns when it declares no collections, or when
   `has_media/1` or a conversion's `collections:` names one it doesn't declare.
 - `doctor --rebuild --only originals` removes the metadata from images already
@@ -75,6 +82,15 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
   `--reextract`.
 
 ### Fixed
+- A video's poster has a URL made when it is shown. It was made at upload and
+  stored in the record, so it couldn't be signed, stayed the same when the
+  disk's `base_url` changed, and uploading a video to an R2 disk without a
+  `base_url` raised. `responsive_images["poster"]` no longer has a `"url"`; if
+  your code reads it, call `poster_url/2`.
+- `MediaLive` keeps its options when `send_update/3` names only some of them.
+  The others went back to their defaults, `conversion` included.
+- `cache_bust: true` no longer adds to a presigned S3 URL, which S3 then
+  refused.
 - Files on S3 are stored with their content type. Only direct uploads had
   one, so browsers had to guess what the others are, an SVG wasn't shown, and
   a PDF was always downloaded. Images, videos, audio and PDFs now open in the

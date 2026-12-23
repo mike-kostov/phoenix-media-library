@@ -212,6 +212,8 @@ if Code.ensure_loaded?(Phoenix.Component) do
     - `confirm_delete`: show a JS confirmation before delete (default: true)
     - `confirm_message`: the confirmation prompt text
     - `columns`: grid column count hint: 2, 3, 4, 5, 6 (default: 4)
+    - `url_opts`: options of `PhxMediaLibrary.url/3` for the thumbnails, e.g.
+      `[signed: true, expires_in: 300]` for private files
 
     ## Slots
 
@@ -260,6 +262,7 @@ if Code.ensure_loaded?(Phoenix.Component) do
     )
 
     attr(:columns, :integer, default: 4, doc: "grid columns (2-6)")
+    attr(:url_opts, :list, default: [], doc: "options of PhxMediaLibrary.url/3")
 
     slot(:item, doc: "override item rendering, receives {dom_id, media}")
     slot(:empty, doc: "content when gallery is empty")
@@ -309,6 +312,7 @@ if Code.ensure_loaded?(Phoenix.Component) do
             <._gallery_card
               media={media}
               conversion={@conversion}
+              url_opts={@url_opts}
               delete_event={@delete_event}
               delete_target={@delete_target}
               confirm_delete={@confirm_delete}
@@ -385,6 +389,7 @@ if Code.ensure_loaded?(Phoenix.Component) do
     )
 
     attr(:loop, :boolean, default: false, doc: "Loop the video.")
+    attr(:url_opts, :list, default: [], doc: "options of PhxMediaLibrary.url/3")
 
     @doc """
     Renders a `<video>` player for a media item with an optional poster frame
@@ -393,6 +398,10 @@ if Code.ensure_loaded?(Phoenix.Component) do
     Poster frames are generated automatically when FFmpeg is installed and the
     video was uploaded after v0.6.0. When no poster is available the browser
     renders its default video thumbnail.
+
+    `url_opts` are options of `PhxMediaLibrary.url/3` for the video, its poster
+    and its download link, e.g. `[signed: true, expires_in: 300]` for private
+    files.
 
     ## Examples
 
@@ -407,8 +416,10 @@ if Code.ensure_loaded?(Phoenix.Component) do
     """
     @spec media_video(map()) :: Phoenix.LiveView.Rendered.t()
     def media_video(assigns) do
-      poster_url = get_in(assigns.media.responsive_images || %{}, ["poster", "url"])
-      assigns = assign(assigns, :poster_url, poster_url)
+      assigns =
+        assigns
+        |> assign(:url, PhxMediaLibrary.url(assigns.media, nil, assigns.url_opts))
+        |> assign(:poster_url, PhxMediaLibrary.poster_url(assigns.media, assigns.url_opts))
 
       ~H"""
       <div class={["overflow-hidden rounded-xl bg-zinc-950", @class]}>
@@ -421,10 +432,10 @@ if Code.ensure_loaded?(Phoenix.Component) do
           class="w-full max-h-[480px]"
           preload="metadata"
         >
-          <source src={PhxMediaLibrary.url(@media)} type={@media.mime_type} />
+          <source src={@url} type={@media.mime_type} />
           <p class="p-4 text-sm text-zinc-400">
             Your browser does not support HTML5 video.
-            <a href={PhxMediaLibrary.url(@media)} class="underline" download={@media.file_name}>
+            <a href={@url} class="underline" download={@media.file_name}>
               Download the video
             </a>
             instead.
@@ -760,6 +771,7 @@ if Code.ensure_loaded?(Phoenix.Component) do
 
     attr(:media, :any, required: true)
     attr(:conversion, :atom, default: nil)
+    attr(:url_opts, :list, default: [])
     attr(:delete_event, :string, required: true)
     attr(:delete_target, :any, default: nil)
     attr(:confirm_delete, :boolean, default: true)
@@ -789,7 +801,7 @@ if Code.ensure_loaded?(Phoenix.Component) do
         ]}>
           <%= if @is_image do %>
             <img
-              src={PhxMediaLibrary.url(@media, @conversion)}
+              src={PhxMediaLibrary.url(@media, @conversion, @url_opts)}
               alt={PhxMediaLibrary.Media.alt_text(@media)}
               class="w-full h-full object-cover"
               style={PhxMediaLibrary.ViewHelpers.placeholder_style(@media, @conversion)}

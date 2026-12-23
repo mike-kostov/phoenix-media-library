@@ -500,28 +500,45 @@ defmodule PhxMediaLibrary.Media do
 
   A conversion with the original's shape lists the original's variants
   narrower than itself, then itself (ADR-024). `format` (an extension)
-  picks one of several formats; by default the last, safe one.
+  picks one of several formats; by default the last, safe one. `opts` are
+  those of `url/3`, except `:width` and `:download`: `signed: true` signs every
+  URL.
 
   ## Examples
 
       Media.srcset(media, :preview)
       Media.srcset(media, :preview, "avif")
+      Media.srcset(media, :preview, nil, signed: true, expires_in: 300)
 
   """
-  @spec srcset(t(), atom() | nil, String.t() | nil) :: String.t() | nil
-  def srcset(%__MODULE__{} = media, conversion \\ nil, format \\ nil) do
+  @spec srcset(t(), atom() | nil, String.t() | nil, keyword()) :: String.t() | nil
+  def srcset(%__MODULE__{} = media, conversion \\ nil, format \\ nil, opts \\ [])
+      when is_binary(format) or is_nil(format) do
     case responsive_variants(media, conversion, format) do
       [] -> nil
-      variants -> build_srcset(media, variants, conversion)
+      variants -> build_srcset(media, variants, opts)
     end
   end
+
+  @doc """
+  The URL of a video's poster frame, or `nil` when it has none. `opts` are
+  those of `url/3`, except `:width` and `:download`.
+
+  ## Examples
+
+      Media.poster_url(video)
+      #=> "/uploads/posts/42/<uuid>/poster.jpg"
+
+  """
+  @spec poster_url(t(), keyword()) :: String.t() | nil
+  def poster_url(%__MODULE__{} = media, opts \\ []), do: UrlGenerator.poster_url(media, opts)
 
   @doc """
   The responsive variants of the original or a conversion, narrowest
   first, each a map with `"width"`, `"height"` and `"path"`. The last one
   is the full-size file. A conversion with the original's shape gets the
   original's variants narrower than itself, then itself. `format` as for
-  `srcset/3`.
+  `srcset/4`.
 
   ## Examples
 
@@ -788,10 +805,9 @@ defmodule PhxMediaLibrary.Media do
   defp conversion_key(nil), do: "original"
   defp conversion_key(conversion), do: to_string(conversion)
 
-  defp build_srcset(media, sizes, _conversion) do
+  defp build_srcset(media, sizes, opts) do
     Enum.map_join(sizes, ", ", fn %{"width" => width, "path" => path} ->
-      url = UrlGenerator.url_for_path(media, path)
-      "#{url} #{width}w"
+      "#{UrlGenerator.url_for_path(media, path, opts)} #{width}w"
     end)
   end
 end

@@ -188,7 +188,7 @@ uploader.
 | **File naming** | `:semantic` (default), `:slug` or `:random` stored names; the uploaded name kept for alt text and downloads |
 | **Metadata** | Dimensions, EXIF, format and type stored in a `metadata` JSON field |
 | **Phone photos** | Turned upright, with the size shown; JPEG, PNG, WebP, AVIF and HEIC uploads stored without GPS position, camera data or XMP (`strip_metadata:`), and still in HDR |
-| **Signed and download URLs** | Expiring URLs on disk and S3; downloads keep the uploaded name, with a UTF-8 `filename*` |
+| **Signed and download URLs** | Expiring URLs on disk and S3, also for every size in a `srcset`; downloads keep the uploaded name, with a UTF-8 `filename*` |
 | **Bulk import** | `import_media/2`: thousands of files across records and collections, rows in batches, derivatives in the background |
 | **Any source** | Paths, uploads, `{:binary, ...}`, `{:base64, ...}` (data URIs too) and `{:stream, ...}`, all checked like uploads |
 | **Remote URLs** | `add_from_url/3` with SSRF protection, streaming to disk, size and time limits |

@@ -52,6 +52,14 @@ Found in 0.10.0's app upgrades (2026-10-09 to 2026-10-12):
   2026-10-13. The repository's CHANGELOG is corrected; the next package
   carries it.
 
+Found with spec 07 (2026-12-23):
+- `Plug.MediaDownload` answers a `Range` request with the whole file (200).
+  Safari needs a 206 to play a video, so a signed video on a local disk
+  doesn't play there.
+- `ResponsiveImages.build_srcset/2` is public, but the library calls only
+  `Media.srcset/4`. It can't sign, and doesn't list the original's sizes a
+  conversion shares. Remove it, or make it call `srcset/4`.
+
 Found with spec 06 (2026-12-22):
 - HEIC files whose major brand is `msf1`, `hevc`, `hevx`, `heim` or `heis`,
   such as a `.heics` sequence, are detected as `video/mp4`, so an image

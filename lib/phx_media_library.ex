@@ -475,16 +475,31 @@ defmodule PhxMediaLibrary do
   Get the srcset attribute value for responsive images.
 
   `format` (an extension) picks one of several formats; by default the
-  last, the one plain URLs use. See `Media.srcset/3`.
+  last, the one plain URLs use. `opts` are those of `url/3`, except `:width`
+  and `:download`. See `Media.srcset/4`.
 
   ## Examples
 
       PhxMediaLibrary.srcset(media, :preview)
       PhxMediaLibrary.srcset(media, :preview, "avif")
+      PhxMediaLibrary.srcset(media, :preview, nil, signed: true, expires_in: 300)
 
   """
-  @spec srcset(Media.t(), atom() | nil, String.t() | nil) :: String.t() | nil
-  defdelegate srcset(media, conversion \\ nil, format \\ nil), to: Media
+  @spec srcset(Media.t(), atom() | nil, String.t() | nil, keyword()) :: String.t() | nil
+  defdelegate srcset(media, conversion \\ nil, format \\ nil, opts \\ []), to: Media
+
+  @doc """
+  The URL of a video's poster frame, or `nil` when it has none. `opts` are
+  those of `url/3`, except `:width` and `:download`.
+
+  ## Examples
+
+      PhxMediaLibrary.poster_url(video)
+      PhxMediaLibrary.poster_url(video, signed: true, expires_in: 300)
+
+  """
+  @spec poster_url(Media.t(), keyword()) :: String.t() | nil
+  defdelegate poster_url(media, opts \\ []), to: Media
 
   @doc """
   Delete a media item and its files from storage.

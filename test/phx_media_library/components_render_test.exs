@@ -127,14 +127,14 @@ defmodule PhxMediaLibrary.ComponentsRenderTest do
             "codec" => "h264",
             "fps" => 29.97
           },
-          responsive_images: %{"poster" => %{"url" => "/posters/clip.jpg"}}
+          responsive_images: %{"poster" => %{"path" => "posters/clip.jpg"}}
         })
 
       html =
         render_component(&Components.media_video/1, media: video, autoplay: true, muted: true)
 
       assert html =~ ~s(type="video/mp4")
-      assert html =~ ~s(poster="/posters/clip.jpg")
+      assert html =~ ~s(poster="/test-uploads/posters/clip.jpg")
       assert html =~ "1:15"
       assert html =~ "1280×720"
       assert html =~ "h264"

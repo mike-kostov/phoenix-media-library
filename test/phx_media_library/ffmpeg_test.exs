@@ -178,7 +178,9 @@ defmodule PhxMediaLibrary.FFmpegTest do
     assert media.mime_type == "video/mp4"
     assert media.metadata["duration"] == 75.4
     assert media.metadata["codec"] == "h264"
+    # Not its URL, which was made from the disk's settings at the time.
     assert %{"path" => poster} = media.responsive_images["poster"]
+    refute Map.has_key?(media.responsive_images["poster"], "url")
     assert File.exists?(Path.join("priv/static/uploads", poster))
   end
 

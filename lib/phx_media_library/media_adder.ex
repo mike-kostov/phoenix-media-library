@@ -31,8 +31,7 @@ defmodule PhxMediaLibrary.MediaAdder do
     Pipeline,
     StorageWrapper,
     Telemetry,
-    TempFiles,
-    UrlGenerator
+    TempFiles
   }
 
   defstruct [
@@ -795,13 +794,9 @@ defmodule PhxMediaLibrary.MediaAdder do
 
     case StorageWrapper.put(storage, poster_path, jpeg_data) do
       :ok ->
-        poster_url = UrlGenerator.url_for_path(media, poster_path)
-
+        # Its URL is made when it is shown (UrlGenerator.poster_url/2).
         updated_responsive =
-          Map.put(media.responsive_images || %{}, "poster", %{
-            "path" => poster_path,
-            "url" => poster_url
-          })
+          Map.put(media.responsive_images || %{}, "poster", %{"path" => poster_path})
 
         {:ok, media} =
           Media.save_changes(media, [responsive_images: updated_responsive], write: false)
