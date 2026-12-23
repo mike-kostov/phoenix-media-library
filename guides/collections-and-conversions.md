@@ -90,6 +90,7 @@ stored under other names moves with
 | `:min_width`, `:min_height`, `:max_width`, `:max_height` | `pos_integer()` | `nil` (no limit) | Image dimensions accepted, e.g. `collection :avatar, min_width: 200, min_height: 200`; outside them the upload returns `{:error, {:image_too_narrow \| :image_too_short \| :image_too_wide \| :image_too_tall, actual, limit}}` |
 | `:file_naming` | `:semantic \| :slug \| :random` | global `:file_naming`, else `:semantic` | How stored files are named ([File naming](#file-naming)) |
 | `:disk` | `atom()` | configured default | Storage disk override |
+| `:conversions_disk` | `atom()` | global `:conversions_disk`, else the media's disk | Where its conversions are stored ([Storage](storage.md#conversions-on-another-disk)) |
 | `:fallback_url` | `String.t()` | `nil` | URL returned when collection is empty |
 | `:fallback_path` | `String.t()` | `nil` | Filesystem path returned when collection is empty |
 | `:verify_content_type` | `boolean()` | `true` | Verify file content matches declared MIME type via magic bytes |

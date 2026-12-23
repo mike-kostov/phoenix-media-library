@@ -215,7 +215,8 @@ defmodule PhxMediaLibrary.UrlGenerator do
     {cache_bust, opts} = Keyword.pop(opts, :cache_bust, false)
     {conversion, opts} = Keyword.pop(opts, :conversion)
 
-    media.disk
+    media
+    |> Media.disk_of(conversion)
     |> Config.storage_adapter()
     |> StorageWrapper.url(path, Keyword.delete(opts, :width))
     |> maybe_add_cache_bust(
@@ -247,11 +248,8 @@ defmodule PhxMediaLibrary.UrlGenerator do
 
   """
   @spec poster_url(Media.t(), keyword()) :: String.t() | nil
-  def poster_url(%Media{responsive_images: images} = media, opts \\ []) do
-    case images do
-      %{"poster" => %{"path" => path}} when is_binary(path) -> url_for_path(media, path, opts)
-      _ -> nil
-    end
+  def poster_url(%Media{} = media, opts \\ []) do
+    if path = Media.poster_path(media), do: url_for_path(media, path, opts)
   end
 
   @doc """

@@ -890,9 +890,9 @@ defmodule PhxMediaLibrary.Pipeline do
   defp move_files(media, new_name) do
     renamed = %{media | file_name: new_name}
     moves = path_moves(media, renamed)
-    storage = Config.storage_adapter(media.disk)
+    files = Enum.filter(Media.owned_files(media), fn {_disk, path} -> moves[path] end)
 
-    with :ok <- copy_files(storage, moves, media),
+    with :ok <- copy_files(files, moves, media),
          {:ok, updated} <-
            update(media,
              file_name: new_name,
@@ -905,7 +905,7 @@ defmodule PhxMediaLibrary.Pipeline do
                  Media.original_file_name(media)
                )
            ) do
-      StorageWrapper.delete_many(storage, Map.keys(moves))
+      Media.delete_stored(files)
       {:ok, updated}
     end
   end
@@ -963,21 +963,204 @@ defmodule PhxMediaLibrary.Pipeline do
     end
   end
 
-  defp copy_files(storage, moves, media) do
+  defp copy_files(files, moves, media) do
     original = PathGenerator.relative_path(media, nil)
 
-    Enum.reduce_while(moves, :ok, fn {old, new}, :ok ->
+    Enum.reduce_while(files, :ok, fn {disk, old}, :ok ->
+      storage = Config.storage_adapter(disk)
       type = if old == original, do: [content_type: media.mime_type], else: []
 
-      with true <- StorageWrapper.exists?(storage, old),
-           {:ok, content} <- StorageWrapper.get(storage, old),
-           :ok <- StorageWrapper.put(storage, new, content, type) do
-        {:cont, :ok}
-      else
-        false -> {:cont, :ok}
+      case copy_file(storage, old, storage, moves[old], type) do
         {:error, _} = error -> {:halt, error}
+        _copied_or_missing -> {:cont, :ok}
       end
     end)
+  end
+
+  defp copy_file(from, old, to, new, opts) do
+    case read(from, old) do
+      {:ok, content} -> StorageWrapper.put(to, new, content, opts)
+      missing_or_error -> missing_or_error
+    end
+  end
+
+  # Not exists?/2, which is false on S3 for an error too: a file that can't be
+  # read now would be left behind.
+  defp read(storage, path) do
+    case StorageWrapper.get(storage, path) do
+      {:error, reason} when reason in [:not_found, :enoent] -> :missing
+      {:error, {:http_error, 404, _}} -> :missing
+      content_or_error -> content_or_error
+    end
+  end
+
+  @doc """
+  Move the media's conversions and their responsive sizes to the disk now set
+  for them (`conversions_disk:` on the collection or in the config, else the
+  media's own), for media stored before the setting changed. The files are
+  copied as they are, then the record is updated, and only after that are the
+  old files deleted. After an error the record still names the old disk and all
+  files are there; the next run copies them again.
+
+  First a small file is written to the new disk and looked for on the old one.
+  When it is there, the two are names for the same place, and only the record
+  changes.
+
+  Their URLs change. The disk given for one upload (`conversions_disk:` in
+  `to_collection/3`) isn't the collection's, so its conversions move too. Those
+  of a model or collection that no longer exists stay where they are.
+
+  ## Examples
+
+      {:ok, media} = PhxMediaLibrary.Pipeline.move_conversions(media)
+      {:skip, :same_disk} = PhxMediaLibrary.Pipeline.move_conversions(media)
+
+  """
+  @spec move_conversions(Media.t(), keyword()) :: result()
+  def move_conversions(%Media{} = media, opts \\ []) do
+    # The row as it is now: a job may have made more since `media` was read.
+    with true <- moves_conversions?(media, opts),
+         %Media{} = media <- Config.repo().reload(media),
+         true <- moves_conversions?(media, opts) do
+      move_conversions(media, Media.conversions_disk(media), disk_set(media, opts), opts)
+    else
+      false -> {:skip, :same_disk}
+      nil -> {:error, :not_found}
+    end
+  end
+
+  defp move_conversions(media, from, to, opts) do
+    paths = conversion_paths(media, from, to)
+    {old, new} = storages = {Config.storage_adapter(from), Config.storage_adapter(to)}
+
+    with {:ok, same?} <- same_place(paths, storages),
+         :ok <- if(same?, do: :ok, else: copy_all(paths, old, new)),
+         {:ok, now} <- record_disk(media, to),
+         {:recorded?, true, _now} <- {:recorded?, Media.conversions_disk(now) == "#{to}", now} do
+      unless same?, do: StorageWrapper.delete_many(old, paths)
+      own_variants(now, opts)
+    else
+      # Changed since it was read, by a job that ended or a rename: once more.
+      {:recorded?, false, now} -> move_conversions(now, opts)
+      error -> error
+    end
+  rescue
+    # Deleted since it was read, with the files its record named.
+    Ecto.StaleEntryError ->
+      delete_copies(media, from, to)
+      {:error, :not_found}
+  end
+
+  defp delete_copies(media, from, to),
+    do:
+      to
+      |> Config.storage_adapter()
+      |> StorageWrapper.delete_many(conversion_paths(media, from, to))
+
+  @doc false
+  # Whether another disk than the one they are on is now set for them.
+  @spec moves_conversions?(Media.t(), keyword()) :: boolean()
+  def moves_conversions?(media, opts \\ []) do
+    Model.collection(target(media, opts), media.collection_name) != nil and
+      to_string(disk_set(media, opts)) != Media.conversions_disk(media)
+  end
+
+  defp disk_set(media, opts),
+    do: Model.conversions_disk(target(media, opts), media.collection_name) || media.disk
+
+  @doc false
+  # Deletes the conversions a job made on `disk` while they were moved away from
+  # it, unless they have been moved back.
+  @spec delete_left_behind(Media.t(), String.t()) :: :ok
+  def delete_left_behind(media, disk) do
+    now = Media.conversions_disk(media)
+    paths = conversion_paths(media, disk, now)
+    {old, _new} = storages = {Config.storage_adapter(disk), Config.storage_adapter(now)}
+
+    with {:ok, false} <- same_place(paths, storages),
+         %Media{} = row <- Config.repo().reload(media),
+         true <- Media.conversions_disk(row) == now,
+         do: StorageWrapper.delete_many(old, paths)
+
+    :ok
+  end
+
+  # The files that are on another disk when the conversions are.
+  defp conversion_paths(media, from, to) do
+    [at_from, at_to] = for disk <- [from, to], do: Media.owned_files(on_disk(media, disk))
+    for {_disk, path} <- at_to -- at_from, do: path
+  end
+
+  defp on_disk(media, disk) do
+    properties = Media.put_conversions_disk(media.custom_properties || %{}, disk, media.disk)
+    %{media | custom_properties: properties}
+  end
+
+  # Only while the row is as it was when its files were copied.
+  defp record_disk(media, disk) do
+    Media.update_row(media, fn row ->
+      if files(row) == files(media),
+        do: %{custom_properties: on_disk(row, disk).custom_properties},
+        else: %{}
+    end)
+  end
+
+  # What changes with the files: their names, and when they were made.
+  defp files(media) do
+    {Media.owned_files(media), media.processing_finished_at, media.processing_failed_at,
+     (media.custom_properties || %{})["cropped_at"]}
+  end
+
+  # Two disks can be one bucket or directory: deleting the old files would then
+  # delete the new ones.
+  defp same_place([], _storages), do: {:ok, false}
+
+  defp same_place([path | _] = paths, {old, new}) do
+    marker = path |> Path.dirname() |> Path.join("move-#{Ecto.UUID.generate()}.txt")
+
+    found =
+      with :ok <- StorageWrapper.put(new, marker, "Is this disk the same as the other?"),
+           do: {:found, read(old, marker)}
+
+    StorageWrapper.delete(new, marker)
+
+    case found do
+      {:found, {:ok, _content}} -> {:ok, true}
+      {:found, :missing} -> {:ok, false}
+      {:found, {:error, {:http_error, 403, _}} = error} -> missing_if_readable(old, paths, error)
+      {:found, error} -> error
+      error -> error
+    end
+  end
+
+  # S3 answers 403 for a missing file without the right to list the bucket. It
+  # does so for every file when the keys are wrong.
+  defp missing_if_readable(old, paths, error) do
+    if Enum.any?(paths, &match?({:ok, _}, read(old, &1))), do: {:ok, false}, else: error
+  end
+
+  # Files that are gone are left out: the doctor reports them. When all are, it
+  # is more likely the disk that can't be reached.
+  defp copy_all([], _old, _new), do: :ok
+
+  defp copy_all(paths, old, new) do
+    Enum.reduce_while(paths, {:error, :not_found}, fn path, result ->
+      case copy_file(old, path, new, path, []) do
+        :ok -> {:cont, :ok}
+        :missing -> {:cont, result}
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  # Conversions that shared the original's variants can't from another disk.
+  defp own_variants(media, opts) do
+    sharing =
+      for {name, %{"reuses" => _}} <- media.responsive_images || %{},
+          Media.conversions_disk(media) != media.disk,
+          do: name
+
+    if sharing == [], do: {:ok, media}, else: responsive(media, [of: sharing] ++ opts)
   end
 
   # Replace stored paths ("path" entries and the WebP) after a move.

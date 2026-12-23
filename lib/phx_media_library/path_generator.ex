@@ -234,7 +234,7 @@ defmodule PhxMediaLibrary.PathGenerator do
   @doc """
   Get the full filesystem path for a media item (local storage only).
 
-  Returns `nil` if the configured storage adapter for `media.disk` does not
+  Returns `nil` if the configured storage adapter of the file's disk does not
   expose a local path (e.g. S3).
 
   ## Example
@@ -247,8 +247,8 @@ defmodule PhxMediaLibrary.PathGenerator do
 
   """
   @spec full_path(Media.t(), atom() | nil) :: String.t() | nil
-  def full_path(%Media{disk: disk} = media, conversion) do
-    storage = Config.storage_adapter(disk)
+  def full_path(%Media{} = media, conversion) do
+    storage = media |> Media.disk_of(conversion) |> Config.storage_adapter()
     relative = relative_path(media, conversion)
 
     # Ensure the adapter module is loaded before checking for the optional
@@ -270,8 +270,8 @@ defmodule PhxMediaLibrary.PathGenerator do
   path (e.g. S3).
   """
   @spec full_path(Media.t(), atom() | nil, map()) :: String.t() | nil
-  def full_path(%Media{disk: disk} = media, conversion, path_context) do
-    storage = Config.storage_adapter(disk)
+  def full_path(%Media{} = media, conversion, path_context) do
+    storage = media |> Media.disk_of(conversion) |> Config.storage_adapter()
     relative = relative_path(media, conversion, path_context)
 
     Code.ensure_loaded(storage.adapter)

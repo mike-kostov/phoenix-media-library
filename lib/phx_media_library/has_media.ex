@@ -137,6 +137,7 @@ defmodule PhxMediaLibrary.HasMedia do
   ## Collection Options
 
   - `:disk` - Storage disk to use (default: configured default)
+  - `:conversions_disk` - Disk for its conversions (default: the media's own)
   - `:accepts` - List of accepted MIME types
   - `:single_file` - Only keep one file in collection (default: false)
   - `:max_files` - Maximum number of files to keep
@@ -594,6 +595,7 @@ defmodule PhxMediaLibrary.HasMedia do
   ## Options
 
   - `:disk` - Storage disk to use
+  - `:conversions_disk` - Disk for its conversions
   - `:accepts` - List of accepted MIME types
   - `:single_file` - Only keep one file (default: false)
   - `:max_files` - Maximum number of files

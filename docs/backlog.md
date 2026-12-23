@@ -60,6 +60,9 @@ Found with spec 07 (2026-12-23):
 - `Plug.MediaDownload` answers a `Range` request with the whole file (200).
   Safari needs a 206 to play a video, so a signed video on a local disk
   doesn't play there.
+- `phx_media_library.clean --force` can take the files of an upload or a job
+  that is still running, which no record names yet. It could leave files
+  younger than an hour.
 - `ResponsiveImages.build_srcset/2` is public, but the library calls only
   `Media.srcset/4`. It can't sign, and doesn't list the original's sizes a
   conversion shares. Remove it, or make it call `srcset/4`.

@@ -55,7 +55,7 @@ defmodule PhxMediaLibrary.Conversions do
       fresh ->
         with {:ok, media} <- start(fresh) do
           result = run_and_finish(media, conversions)
-          follow_focal_point(media, conversions, result)
+          follow_changes(media, conversions, result)
         end
     end
   end
@@ -66,15 +66,33 @@ defmodule PhxMediaLibrary.Conversions do
   end
 
   # The focal point may have been set while this ran, and the job that was
-  # queued for it may have ended first: the files are then the old ones. After
-  # a failure all are made again, so its status isn't lost.
-  defp follow_focal_point(media, conversions, result) do
-    with [_ | _] = cropped <- Enum.filter(conversions, &Conversion.cropped?/1),
-         %Media{} = now <- Config.repo().get(Media, media.id),
-         true <- Media.focal_point(now) != Media.focal_point(media) do
-      process(now, if(result == :ok, do: cropped, else: conversions))
-    else
-      _nothing_changed -> result
+  # queued for it may have ended first: the files are then the old ones. Or the
+  # conversions were moved to another disk, and what this made is on the old
+  # one. After a failure all are made again, so its status isn't lost.
+  defp follow_changes(_media, [], result), do: result
+
+  defp follow_changes(media, conversions, result) do
+    now = Config.repo().get(Media, media.id) || media
+
+    case outdated(media, now, conversions) do
+      [] ->
+        result
+
+      outdated ->
+        result = process(now, if(result == :ok, do: outdated, else: conversions))
+        delete_moved(now, Media.conversions_disk(media))
+        result
+    end
+  end
+
+  defp delete_moved(now, disk),
+    do: if(Media.conversions_disk(now) != disk, do: Pipeline.delete_left_behind(now, disk))
+
+  defp outdated(media, now, conversions) do
+    cond do
+      Media.conversions_disk(now) != Media.conversions_disk(media) -> conversions
+      Media.focal_point(now) == Media.focal_point(media) -> []
+      true -> Enum.filter(conversions, &Conversion.cropped?/1)
     end
   end
 
@@ -192,7 +210,7 @@ defmodule PhxMediaLibrary.Conversions do
   # Returns the media with what it made, and how the conversions went.
   defp convert(%Media{} = media, conversions, original_path, dir) do
     processor = Config.image_processor()
-    tools = {processor, Config.storage_adapter(media.disk), dir}
+    tools = {processor, Config.storage_adapter(Media.conversions_disk(media)), dir}
     plans = Enum.map(conversions, &plan(media, &1, processor))
 
     case processor.open(original_path) do
@@ -248,7 +266,7 @@ defmodule PhxMediaLibrary.Conversions do
 
   defp process_single(%Media{} = media, %Conversion{} = conversion, original_path, dir) do
     processor = Config.image_processor()
-    tools = {processor, Config.storage_adapter(media.disk), dir}
+    tools = {processor, Config.storage_adapter(Media.conversions_disk(media)), dir}
     {conversion, _formats, recorded} = plan = plan(media, conversion, processor)
 
     with {:ok, image} <- processor.open(original_path),

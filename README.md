@@ -194,6 +194,7 @@ uploader.
 | **Any source** | Paths, uploads, `{:binary, ...}`, `{:base64, ...}` (data URIs too) and `{:stream, ...}`, all checked like uploads |
 | **Remote URLs** | `add_from_url/3` with SSRF protection, streaming to disk, size and time limits |
 | **Databases** | PostgreSQL and SQLite (`ecto_sqlite3`), the whole suite run on both |
+| **Conversions disk** | `conversions_disk: :public` keeps originals private and serves thumbnails from another bucket |
 | **Storage** | Local disk, S3 and S3-compatible services (Cloudflare R2, Google Cloud Storage, MinIO), in-memory for tests, or your own adapter |
 | **Direct S3 uploads** | `presigned_upload/3` + `complete_external_upload/4`, POST or PUT per provider, limits checked on completion |
 | **Streaming** | Files go to storage in 64 KB chunks; only an image is read whole, to remove its metadata. Downloads stream with `send_file` |
