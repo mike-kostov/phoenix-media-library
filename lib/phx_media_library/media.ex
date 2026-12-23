@@ -41,6 +41,9 @@ defmodule PhxMediaLibrary.Media do
 
   alias PhxMediaLibrary.{
     Config,
+    Conversion,
+    DocumentRenderer,
+    Model,
     PathGenerator,
     ResponsiveImages,
     StorageWrapper,
@@ -272,10 +275,10 @@ defmodule PhxMediaLibrary.Media do
     get_in(responsive || %{}, ["blurhash"])
   end
 
-  # custom_properties keys the library maintains itself. The file ones name
-  # files the media owns: they are served, and deleted with it.
-  @file_properties ~w(webp webp_width webp_height avif)
-  @reserved_properties @file_properties ++ ["source_url"]
+  # custom_properties keys the library maintains itself. The file ones say
+  # which files the media owns, and how they were made.
+  @file_properties ~w(webp webp_width webp_height avif cropped_at)
+  @reserved_properties @file_properties ++ ["source_url", "focal_point"]
 
   @doc """
   Merge `properties` into the media's custom properties and save. A `nil`
@@ -310,8 +313,8 @@ defmodule PhxMediaLibrary.Media do
   end
 
   @doc false
-  # For properties given with a new file. "source_url" is allowed there:
-  # copies of media added by URL carry it over.
+  # For properties given with a new file. "source_url" and "focal_point" are
+  # allowed there: copies carry them over.
   @spec check_new_properties(term()) :: :ok | {:error, {:reserved_properties, [String.t()]}}
   def check_new_properties(%{} = properties) do
     case reserved_keys(properties, @file_properties) do
@@ -339,6 +342,125 @@ defmodule PhxMediaLibrary.Media do
   @spec update_alt_text(t(), String.t() | nil) :: {:ok, t()} | {:error, Ecto.Changeset.t()}
   def update_alt_text(%__MODULE__{} = media, alt),
     do: update_custom_properties(media, %{"alt" => alt})
+
+  @doc """
+  The point of the image that cropped conversions keep, as `{x, y}`, or `nil`
+  when none is set (see `set_focal_point/2`).
+
+  Where you crop an image with CSS instead, give the browser the same point:
+
+      <img src={PhxMediaLibrary.url(@media)} class="object-cover" style={position(@media)} />
+
+      def position(media) do
+        with {x, y} <- PhxMediaLibrary.Media.focal_point(media),
+             do: "object-position: \#{x * 100}% \#{y * 100}%"
+      end
+
+  ## Examples
+
+      Media.focal_point(media)
+      #=> {0.3, 0.2}
+
+  """
+  @spec focal_point(t()) :: {number(), number()} | nil
+  def focal_point(%__MODULE__{custom_properties: %{"focal_point" => %{"x" => x, "y" => y}}}),
+    do: if(Conversion.point?({x, y}), do: {x, y})
+
+  def focal_point(%__MODULE__{}), do: nil
+
+  @doc """
+  Set the point of the image that cropped conversions keep, and make those
+  conversions again in the background. `{x, y}` are fractions of the width and
+  height, from 0 to 1, from the top left of the image as shown: `{0.5, 0.0}` is
+  the middle of the top edge. `nil` removes it, and the conversions' `crop:`
+  applies again.
+
+  The files keep their names, so browsers and CDNs may show the old ones. Use
+  `cache_bust: true` in their URLs, whose fingerprint changes when the new files
+  are there. The returned media is `:queued` (see `processing_status/1`); read
+  it again to get the new URLs.
+
+  Returns `{:error, {:invalid_focal_point, value}}` for anything else, and
+  `{:error, :not_found}` when the media was deleted.
+
+  ## Examples
+
+      {:ok, media} = Media.set_focal_point(media, {0.3, 0.2})
+      {:ok, media} = Media.set_focal_point(media, nil)
+
+  """
+  @spec set_focal_point(t(), {number(), number()} | nil) ::
+          {:ok, t()} | {:error, {:invalid_focal_point, term()} | :not_found | term()}
+  def set_focal_point(%__MODULE__{} = media, point) do
+    with :ok <- valid_point(point),
+         %__MODULE__{} = row <- Config.repo().get(__MODULE__, media.id) do
+      # Until its job is done, that may be lost, or was never queued.
+      if (row.custom_properties || %{})["focal_point"] == point_map(point) and
+           processing_status(row) == :done,
+         do: {:ok, row},
+         else: put_focal_point(row, point)
+    else
+      nil -> {:error, :not_found}
+      error -> error
+    end
+  end
+
+  defp valid_point(point) do
+    if point == nil or Conversion.point?(point),
+      do: :ok,
+      else: {:error, {:invalid_focal_point, point}}
+  end
+
+  defp point_map({x, y}), do: %{"x" => x, "y" => y}
+  defp point_map(nil), do: nil
+
+  defp put_focal_point(media, point) do
+    conversions = conversions_to_crop(media)
+
+    with {:ok, media} <- save_changes(media, focal_point_changes(media, point, conversions)),
+         :ok <- convert(media, conversions),
+         do: {:ok, media}
+  end
+
+  # All of them while another job isn't done: it may have failed, or fail or be
+  # lost later, and the status will be this job's.
+  defp conversions_to_crop(media) do
+    conversions =
+      if DocumentRenderer.image_source?(media.mime_type),
+        do: Model.conversions(media, media.collection_name),
+        else: []
+
+    cropped = Enum.filter(conversions, &Conversion.cropped?/1)
+    if cropped != [] and processing_status(media) != :done, do: conversions, else: cropped
+  end
+
+  defp focal_point_changes(media, point, conversions) do
+    properties = Map.delete(media.custom_properties || %{}, "focal_point")
+
+    properties =
+      if point, do: Map.put(properties, "focal_point", point_map(point)), else: properties
+
+    queued =
+      if conversions == [],
+        do: [],
+        else: [
+          processing_started_at: nil,
+          processing_finished_at: nil,
+          processing_failed_at: nil,
+          processing_error: nil
+        ]
+
+    [custom_properties: properties] ++ queued
+  end
+
+  defp convert(_media, []), do: :ok
+
+  defp convert(media, conversions) do
+    case Config.async_processor().process_async(media, conversions) do
+      {:error, _} = error -> error
+      _queued -> :ok
+    end
+  end
 
   @doc """
   Width and height in pixels of the file served for the original
@@ -517,7 +639,7 @@ defmodule PhxMediaLibrary.Media do
       when is_binary(format) or is_nil(format) do
     case responsive_variants(media, conversion, format) do
       [] -> nil
-      variants -> build_srcset(media, variants, opts)
+      variants -> build_srcset(media, variants, [conversion: conversion] ++ opts)
     end
   end
 

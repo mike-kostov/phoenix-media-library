@@ -236,7 +236,8 @@ PhxMediaLibrary.url(media, :thumb, cache_bust: true)
   ]
   ```
 
-The fingerprint comes from the original's checksum. Files regenerated in
+The fingerprint comes from the original's checksum, and for a conversion also
+from the focal point its file was made with. Files regenerated in
 place (`mix phx_media_library.doctor --rebuild`) keep their URL, so purge
 your CDN after a rebuild.
 

@@ -180,6 +180,7 @@ uploader.
 |----------|-------------|
 | **Schema integration** | Polymorphic `has_media()` macro, a DSL for collections and conversions |
 | **Collections** | MIME validation, file count and size limits, pixel and dimension limits (`min_width:`, `max_height:`, ...), single-file mode, fallback URLs |
+| **Focal points** | `set_focal_point/2` keeps a face or product in every cropped size; `crop: :attention` guesses where it is |
 | **Image conversions** | Resizes and crops, WebP by default or every format of `formats: [:avif, :webp]` (`format: :original` keeps the upload's format), responsive `srcset`; same-shape conversions share the original's variants. Optional: works without libvips |
 | **PDF thumbnails** | A PDF's first page gives its conversions and placeholder, with `pdftoppm` or a libvips that reads PDFs; the PDF stays the download |
 | **Placeholders** | A 32px blurred WebP (or the average color) for every image, made in the background, shown by every image component |

@@ -358,7 +358,7 @@ if Code.ensure_loaded?(Phoenix.Component) do
             format != served,
             srcset =
               Media.srcset(media, conversion, format, url_opts) ||
-                full_size_url(media, full_size[format], url_opts),
+                full_size_url(media, full_size[format], [conversion: conversion] ++ url_opts),
             do: %{type: MIME.type(format), srcset: srcset}
 
       {sources, Media.srcset(media, conversion, served, url_opts)}

@@ -28,8 +28,9 @@ defmodule PhxMediaLibrary.Transfer do
   }
 
   # What the library itself keeps in custom_properties: the WebP and AVIF
-  # steps record their files there. The new record makes its own.
-  @derived_properties ~w(webp webp_width webp_height avif)
+  # steps record their files there, conversions their focal point. The new
+  # record makes its own.
+  @derived_properties ~w(webp webp_width webp_height avif cropped_at)
 
   @doc """
   Copy a media item to `model`'s `collection_name`, as a new record with
