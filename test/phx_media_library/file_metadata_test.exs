@@ -5,6 +5,7 @@ defmodule PhxMediaLibrary.FileMetadataTest do
   import PhxMediaLibrary.Fixtures
 
   alias PhxMediaLibrary.FileMetadata
+  alias Vix.Vips.Foreign
   alias Vix.Vips.Image, as: VipsImage
 
   @all [:gps, :exif, :editor_meta]
@@ -672,6 +673,25 @@ defmodule PhxMediaLibrary.FileMetadataTest do
       end
     end
 
+    # libvips, which makes the smaller sizes, finds Apple's numbers only as
+    # elements, the way an iPhone writes them.
+    test "from an iPhone is still an HDR photo to libvips" do
+      ns =
+        ~s(xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" ) <>
+          ~s(xmlns:apdi="http://ns.apple.com/pixeldatainfo/1.0/" ) <>
+          ~s(xmlns:HDRGainMap="http://ns.apple.com/HDRGainMap/1.0/")
+
+      xmp = ~s(<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF #{ns}>#{@apple}</rdf:RDF></x:xmpmeta>)
+      photo = hdr_photo([{0xE1, ["Exif\0\0", maker_note(6)]}], [{0xE1, @xmp <> xmp}])
+      assert {:ok, "VipsForeignLoadUhdr" <> _} = Foreign.find_load_buffer(photo)
+
+      for parts <- [@all, [:editor_meta], [:gps]] do
+        stripped = stripped(photo, parts)
+        assert {:ok, "VipsForeignLoadUhdr" <> _} = Foreign.find_load_buffer(stripped)
+        assert FileMetadata.strip(stripped, parts) == :unchanged
+      end
+    end
+
     test "from an iPhone keeps two numbers of the maker's note, and how it is turned" do
       for {kind, photo} <- [
             jpeg: hdr_photo([{0xE1, ["Exif\0\0", maker_note(6)]}], [{0xE1, @xmp <> @apple}]),
@@ -686,7 +706,7 @@ defmodule PhxMediaLibrary.FileMetadataTest do
           ] do
         stripped = stripped(photo, @all)
         refute stripped =~ @private
-        assert stripped =~ ~s(Version="65536")
+        assert stripped =~ if(kind == :jpeg, do: "Version>65536</", else: ~s(Version="65536"))
 
         assert [
                  _,
@@ -736,7 +756,7 @@ defmodule PhxMediaLibrary.FileMetadataTest do
       jpeg = hdr_photo([exif], [{0xE1, @xmp <> both}, again])
       stripped = stripped(jpeg, @all)
 
-      for kept <- [~s(GainMapMax="2.3"), ~s(HDRGainMapVersion="65536"), "Apple iOS\0"],
+      for kept <- [~s(GainMapMax="2.3"), "HDRGainMapVersion>65536</", "Apple iOS\0"],
           do: assert(stripped =~ kept)
 
       refute stripped =~ "9.9"
@@ -782,10 +802,26 @@ defmodule PhxMediaLibrary.FileMetadataTest do
 
       for parts <- [@all, [:exif], [:editor_meta]] do
         stripped = stripped(heic, parts)
-        assert stripped =~ ~s(HDRGainMapHeadroom="3.5")
+        assert stripped =~ ~s( HDRGainMap:HDRGainMapHeadroom="3.5")
         assert stripped =~ "Apple iOS\0"
         assert FileMetadata.strip(stripped, parts) == :unchanged
       end
+    end
+
+    # A HEIC's XMP can't grow, and elements are longer.
+    test "in a HEIC with short elements keeps its numbers" do
+      xmp =
+        ~s(<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description ) <>
+          ~s(xmlns:HDRGainMap="http://ns.apple.com/HDRGainMap/1.0/">) <>
+          "<HDRGainMap:HDRGainMapVersion>65536</HDRGainMap:HDRGainMapVersion>" <>
+          "</rdf:Description></rdf:RDF>"
+
+      exif = {"Exif", "", <<0::32, maker_note(6)::binary>>}
+      heic = heif([exif, {"mime", "application/rdf+xml\0", xmp}], "")
+
+      stripped = stripped(heic, @all)
+      assert stripped =~ ~s(HDRGainMapVersion="65536")
+      assert FileMetadata.strip(stripped, @all) == :unchanged
     end
 
     test "says the new size of an image that lost its EXIF" do
