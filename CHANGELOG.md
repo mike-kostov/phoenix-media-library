@@ -87,6 +87,10 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
   disk's `base_url` changed, and uploading a video to an R2 disk without a
   `base_url` raised. `responsive_images["poster"]` no longer has a `"url"`; if
   your code reads it, call `poster_url/2`.
+- Background jobs, repairs and edits of the same media no longer undo each
+  other. A job that ended after another, or an `update_alt_text/2` with media
+  loaded earlier, wrote back what it had read: conversions, sizes or custom
+  properties saved in between were lost from the record.
 - `MediaLive` keeps its options when `send_update/3` names only some of them.
   The others went back to their defaults, `conversion` included.
 - `cache_bust: true` no longer adds to a presigned S3 URL, which S3 then

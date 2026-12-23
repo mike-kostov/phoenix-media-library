@@ -52,6 +52,10 @@ Found in 0.10.0's app upgrades (2026-10-09 to 2026-10-12):
   2026-10-13. The repository's CHANGELOG is corrected; the next package
   carries it.
 
+Found with the fix for changes made at the same time (2026-12-23):
+- `move_media/4` writes the custom properties of the struct it is given, so
+  alt text saved after that was read is lost.
+
 Found with spec 07 (2026-12-23):
 - `Plug.MediaDownload` answers a `Range` request with the whole file (200).
   Safari needs a 206 to play a video, so a signed video on a local disk

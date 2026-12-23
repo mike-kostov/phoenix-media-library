@@ -50,6 +50,9 @@ defmodule PhxMediaLibrary.Media do
 
   @type t :: %__MODULE__{}
 
+  # Columns whose keys have different writers (save_changes/3).
+  @maps [:custom_properties, :metadata, :generated_conversions, :responsive_images]
+
   @mediable_id_type Application.compile_env(:phx_media_library, :mediable_id_type, :binary_id)
 
   # Time-ordered ids (UUIDv7): new rows land at the end of the index.
@@ -295,13 +298,11 @@ defmodule PhxMediaLibrary.Media do
     case reserved_keys(properties, @reserved_properties) do
       [] ->
         {removed, set} = Enum.split_with(properties, fn {_key, value} -> is_nil(value) end)
+        removed = Enum.map(removed, &elem(&1, 0))
 
-        updated =
-          (media.custom_properties || %{})
-          |> Map.drop(Enum.map(removed, &elem(&1, 0)))
-          |> Map.merge(Map.new(set))
-
-        media |> change(custom_properties: updated) |> Config.repo().update()
+        update_row(media, fn row ->
+          [custom_properties: put_keys(row.custom_properties, set, removed)]
+        end)
 
       reserved ->
         {:error, {:reserved_properties, reserved}}
@@ -705,6 +706,12 @@ defmodule PhxMediaLibrary.Media do
   every step's changes and write its row once (spec 02, C4); repairs write
   per step.
 
+  Of the maps (`custom_properties`, `metadata`, `generated_conversions`,
+  `responsive_images`) it writes the keys that differ from those of `media`, to
+  the row as it is now. So two jobs, or a job and an edit, don't undo each
+  other's changes. Changes collected with `write: false` are therefore written
+  by giving them all to the media they started from.
+
   It writes what it is given, reserved custom properties included. For
   properties of your own, use `update_custom_properties/2`.
 
@@ -719,10 +726,97 @@ defmodule PhxMediaLibrary.Media do
   def save_changes(%__MODULE__{} = media, changes, opts \\ []) do
     changeset = Ecto.Changeset.change(media, changes)
 
-    if Keyword.get(opts, :write, true),
-      do: Config.repo().update(changeset),
-      else: {:ok, Ecto.Changeset.apply_changes(changeset)}
+    cond do
+      not Keyword.get(opts, :write, true) ->
+        {:ok, Ecto.Changeset.apply_changes(changeset)}
+
+      Enum.any?(@maps, &is_map_key(changeset.changes, &1)) ->
+        update_row(media, &merge_maps(changeset.changes, media, &1))
+
+      true ->
+        Config.repo().update(changeset)
+    end
   end
+
+  # `changes`, with the keys changed in its maps put into those of `row`.
+  defp merge_maps(changes, media, row) do
+    Map.new(changes, fn
+      {field, now} when field in @maps ->
+        [row, before, now] =
+          Enum.map([Map.get(row, field), Map.get(media, field), now], &strings/1)
+
+        {field, merge_keys(row, before, now, &two_level?(field, &1))}
+
+      other ->
+        other
+    end)
+  end
+
+  # Entries whose own keys have different writers too: the sizes and the
+  # placeholder of an image, the conversions of two jobs. Not others, such as
+  # the x and y of a focal point, which belong together.
+  defp two_level?(:responsive_images, _key), do: true
+  defp two_level?(:custom_properties, "cropped_at"), do: true
+  defp two_level?(_field, _key), do: false
+
+  defp merge_keys(row, before, now, two_level?) do
+    set =
+      for {key, value} <- now,
+          Map.fetch(before, key) != {:ok, value},
+          into: %{},
+          do: {key, merge_entry(two_level?.(key), row[key], before[key], value)}
+
+    put_keys(row, set, Map.keys(before) -- Map.keys(now))
+  end
+
+  defp merge_entry(true, %{} = row, before, %{} = now) do
+    before = if is_map(before), do: before, else: %{}
+    merge_keys(row, before, now, fn _key -> false end)
+  end
+
+  defp merge_entry(_two_level?, _row, _before, now), do: now
+
+  defp put_keys(map, set, removed),
+    do: (map || %{}) |> Map.drop(removed) |> Map.merge(Map.new(set))
+
+  # Media just added can have atom keys; the row's are strings.
+  defp strings(map), do: Map.new(map || %{}, fn {key, value} -> {to_string(key), value} end)
+
+  # Updates the row with what `changes` gives for it as it is now. No other
+  # write comes between.
+  defp update_row(media, changes) do
+    repo = Config.repo()
+
+    query =
+      from(m in __MODULE__, where: m.id == ^media.id)
+      |> put_query_prefix(Ecto.get_meta(media, :prefix))
+
+    # On SQLite a transaction takes the only write lock when it starts, not when
+    # it first writes: that fails if another wrote since it read. A caller's has
+    # started already, so there an update that changes nothing takes the lock.
+    sqlite? = repo.__adapter__() == Ecto.Adapters.SQLite3
+    opts = if sqlite?, do: [mode: :immediate], else: []
+
+    if sqlite? and repo.in_transaction?(),
+      do: repo.update_all(update(query, [m], set: [id: m.id]), [])
+
+    # Not FOR UPDATE, which waits for inserts that reference the media, as this
+    # update doesn't.
+    query = if sqlite?, do: query, else: lock(query, "FOR NO KEY UPDATE")
+
+    result = repo.transaction(fn -> update_current(repo, repo.one(query), changes) end, opts)
+
+    case result do
+      # The row is gone: this raises, as any update does, but not within the
+      # transaction above, which would end one the caller is in.
+      {:ok, nil} -> media |> change(changes.(media)) |> repo.update()
+      {:ok, result} -> result
+      error -> error
+    end
+  end
+
+  defp update_current(_repo, nil, _changes), do: nil
+  defp update_current(repo, row, changes), do: row |> change(changes.(row)) |> repo.update()
 
   @doc """
   The state of the media's background work (conversions, placeholders):
