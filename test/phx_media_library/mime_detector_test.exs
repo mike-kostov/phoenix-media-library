@@ -5,6 +5,7 @@ defmodule PhxMediaLibrary.MimeDetectorTest do
   alias PhxMediaLibrary.MimeDetector.Default
 
   doctest MimeDetector
+  doctest MimeDetector.Default
 
   # ---------------------------------------------------------------------------
   # Helper: build minimal binary content with known magic bytes

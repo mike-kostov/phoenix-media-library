@@ -152,7 +152,9 @@ they claim to be. This prevents attacks like renaming an executable to `.jpg`.
 
 1. The detector reads the first bytes of the file content
 2. It matches against known magic byte signatures (50+ formats)
-3. If a match is found, that becomes the detected MIME type
+3. If a match is found, that becomes the detected MIME type. A `.docx` is a ZIP
+   inside, as are many formats, so for those the extension decides which one it
+   is
 4. If no match, it falls back to extension-based detection
 5. If `:verify_content_type` is `true` (the default), it compares the detected
    type to the declared type and rejects any mismatch

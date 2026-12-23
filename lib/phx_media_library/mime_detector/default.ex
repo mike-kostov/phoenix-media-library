@@ -16,8 +16,8 @@ defmodule PhxMediaLibrary.MimeDetector.Default do
   JPEG, PNG, GIF, WebP, BMP, TIFF, ICO, AVIF, HEIC/HEIF, SVG
 
   ### Documents
-  PDF, ZIP (and ZIP-based formats: DOCX, XLSX, PPTX), Microsoft Office
-  legacy (DOC, XLS, PPT), RTF, XML
+  PDF, RTF, XML, and the formats kept in a ZIP (DOCX, XLSX, PPTX, ODT, EPUB)
+  or in Microsoft's older container (DOC, XLS, PPT)
 
   ### Audio
   MP3 (ID3v2), OGG, FLAC, WAV, AIFF, AAC (ADTS), MIDI
@@ -34,19 +34,33 @@ defmodule PhxMediaLibrary.MimeDetector.Default do
 
   @behaviour PhxMediaLibrary.MimeDetector
 
+  alias PhxMediaLibrary.MimeDetector
+
   @impl true
   @doc """
   Detect MIME type from binary content using magic byte signatures.
 
-  Inspects the first bytes of `content` to identify the file type.
-  The `filename` parameter is currently unused but available for future
-  heuristics (e.g. differentiating ZIP-based formats by extension).
+  Inspects the first bytes of `content` to identify the file type. When they
+  only show a container that many formats use, such as a ZIP, the extension of
+  `filename` says which one it is, if it is a format kept in that container.
 
   Returns `{:ok, mime_type}` or `{:error, :unrecognized}`.
+
+  ## Examples
+
+      iex> PhxMediaLibrary.MimeDetector.Default.detect(<<"PK", 3, 4>>, "book.epub")
+      {:ok, "application/epub+zip"}
+
+      iex> PhxMediaLibrary.MimeDetector.Default.detect(<<"PK", 3, 4>>, "photo.jpg")
+      {:ok, "application/zip"}
+
   """
   @spec detect(binary(), String.t()) :: {:ok, String.t()} | {:error, :unrecognized}
-  def detect(content, _filename) when is_binary(content) do
-    detect_from_magic_bytes(content)
+  def detect(content, filename) when is_binary(content) do
+    with {:ok, detected} <- detect_from_magic_bytes(content) do
+      named = MIME.from_path(filename)
+      {:ok, if(MimeDetector.in_container?(named, detected), do: named, else: detected)}
+    end
   end
 
   # ---------------------------------------------------------------------------
@@ -153,9 +167,11 @@ defmodule PhxMediaLibrary.MimeDetector.Default do
   defp detect_from_magic_bytes(<<"RIFF", _size::binary-size(4), "AVI ", _rest::binary>>),
     do: {:ok, "video/x-msvideo"}
 
-  # Matroska / WebM (EBML header)
-  defp detect_from_magic_bytes(<<0x1A, 0x45, 0xDF, 0xA3, _rest::binary>>),
-    do: {:ok, "video/x-matroska"}
+  # Matroska / WebM (EBML header, which says which of the two it is)
+  defp detect_from_magic_bytes(<<0x1A, 0x45, 0xDF, 0xA3, rest::binary>>) do
+    header = binary_part(rest, 0, min(byte_size(rest), 64))
+    {:ok, if(String.contains?(header, "webm"), do: "video/webm", else: "video/x-matroska")}
+  end
 
   # FLV: FLV followed by version byte
   defp detect_from_magic_bytes(<<"FLV", 0x01, _rest::binary>>), do: {:ok, "video/x-flv"}

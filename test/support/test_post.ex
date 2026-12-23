@@ -30,6 +30,12 @@ defmodule PhxMediaLibrary.TestPost do
     has_media(:color_placeholder)
     has_media(:big_placeholder)
     has_media(:no_placeholder)
+    has_media(:documents_of_any_type)
+    has_media(:spreadsheets)
+    has_media(:clips)
+    has_media(:containers)
+    has_media(:unverified_containers)
+    has_media(:word)
 
     timestamps(type: :utc_datetime)
   end
@@ -38,6 +44,19 @@ defmodule PhxMediaLibrary.TestPost do
     [
       collection(:images),
       collection(:documents, accepts: ~w(application/pdf text/plain)),
+      # Formats in a container: ZIP, Microsoft's compound file, Matroska, Ogg.
+      collection(:documents_of_any_type),
+      collection(:spreadsheets,
+        accepts:
+          ~w(application/vnd.openxmlformats-officedocument.spreadsheetml.sheet application/vnd.ms-excel)
+      ),
+      collection(:clips, accepts: ~w(video/mp4 video/webm)),
+      collection(:containers, accepts: ~w(application/zip video/x-matroska audio/ogg)),
+      collection(:unverified_containers,
+        accepts: ~w(application/msword video/x-matroska),
+        verify_content_type: false
+      ),
+      collection(:word, accepts: ~w(application/msword)),
       collection(:avatar, single_file: true),
       collection(:gallery, max_files: 5),
       collection(:small_files, max_size: 1_000, accepts: ~w(text/plain)),

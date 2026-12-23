@@ -12,6 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removed. Its gain map was kept, but the numbers for it were written in a form
   that libvips doesn't read; Apple's software did. Photos already stored that
   way have lost nothing, but aren't changed back.
+- **Office files, e-books, WebM and Opus are stored with their own type.** A
+  `.xlsx` was stored as `application/zip`, with a name ending in `.zip`, and a
+  WebM video as `video/x-matroska`, so a collection whose `:accepts` listed
+  the right type refused them. A `.xls` or `.ppt` was refused with
+  `:content_type_mismatch`, unless the collection had
+  `verify_content_type: false`. The type of an Office file or e-book comes
+  from its extension, so pass its name along (`using_filename/2`) when the
+  path is a temporary one; `consume_media/4` and `MediaLive` do. A collection
+  that lists the container's type to take these files still does. Media
+  already stored keeps its type and name.
 
 ## [0.11.0] - 2026-12-23
 

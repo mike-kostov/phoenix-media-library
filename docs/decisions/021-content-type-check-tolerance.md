@@ -27,3 +27,8 @@ can carry scripts.
 - What matters is how the file will be served, and the extension decides
   that. Image bytes named `.html` are still rejected.
 - A table test in `mime_detector_test.exs` guards the rules.
+- Since 0.11.1 the default detector itself returns the type that the extension
+  claims when the content is only a container for it (a ZIP named `.docx`), so
+  that is also what is stored and what `:accepts` is compared with. The
+  extension is not trusted for anything else: the bytes still have to be that
+  container.

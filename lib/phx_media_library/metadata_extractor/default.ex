@@ -241,7 +241,12 @@ defmodule PhxMediaLibrary.MetadataExtractor.Default do
   defp normalize_format("mp4"), do: "mp4"
   defp normalize_format("quicktime"), do: "mov"
   defp normalize_format("ms-excel"), do: "xls"
+  defp normalize_format("ms-powerpoint"), do: "ppt"
   defp normalize_format("msword"), do: "doc"
+  defp normalize_format("epub+zip"), do: "epub"
+  defp normalize_format("oasis.opendocument.text"), do: "odt"
+  defp normalize_format("oasis.opendocument.spreadsheet"), do: "ods"
+  defp normalize_format("oasis.opendocument.presentation"), do: "odp"
   defp normalize_format("octet-stream"), do: "binary"
 
   defp normalize_format("openxmlformats-officedocument.spreadsheetml.sheet"), do: "xlsx"

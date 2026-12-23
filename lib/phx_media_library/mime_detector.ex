@@ -11,7 +11,9 @@ defmodule PhxMediaLibrary.MimeDetector do
 
   1. The detector reads the first bytes of the file content
   2. It matches against known magic byte signatures
-  3. If a match is found, that becomes the detected MIME type
+  3. If a match is found, that becomes the detected MIME type. For a container
+     that many formats use, such as the ZIP of a `.docx`, the extension says
+     which one it is
   4. If no match is found, it falls back to extension-based detection
 
   ## Custom Implementation
@@ -176,10 +178,6 @@ defmodule PhxMediaLibrary.MimeDetector do
     end
   end
 
-  # ---------------------------------------------------------------------------
-  # Private: MIME type comparison
-  # ---------------------------------------------------------------------------
-
   # ZIP containers that MIME.from_path/1 reports under their own type.
   @zip_based_prefixes [
     "application/vnd.openxmlformats-officedocument.",
@@ -191,6 +189,26 @@ defmodule PhxMediaLibrary.MimeDetector do
     "application/x-zip-compressed"
   ]
 
+  # The same for the container of Office before 2007, detected as a .doc.
+  @compound ["application/vnd.ms-excel", "application/vnd.ms-powerpoint"]
+  @not_zip ["application/vnd.ms-fontobject" | @compound]
+
+  @doc false
+  # Whether files of a type are kept in a container, given as the type that its
+  # first bytes are detected as.
+  @spec in_container?(String.t(), String.t()) :: boolean()
+  def in_container?(type, "application/zip"),
+    do: String.starts_with?(type, @zip_based_prefixes) and type not in @not_zip
+
+  def in_container?(type, "application/msword"), do: type in @compound
+  def in_container?(type, "video/webm"), do: type == "audio/webm"
+  def in_container?(type, "audio/ogg"), do: type == "audio/opus"
+  def in_container?(_type, _container), do: false
+
+  # ---------------------------------------------------------------------------
+  # Private: MIME type comparison
+  # ---------------------------------------------------------------------------
+
   @media_families ["image", "audio", "video"]
   @svg "image/svg+xml"
 
@@ -198,17 +216,26 @@ defmodule PhxMediaLibrary.MimeDetector do
   defp mime_types_match?(detected, declared) do
     detected = normalize_mime(detected)
     declared = normalize_mime(declared)
-    [detected_family | _] = String.split(detected, "/")
 
     cond do
       detected == declared -> true
       declared == "application/octet-stream" -> true
       @svg in [detected, declared] -> false
-      detected_family in @media_families -> String.starts_with?(declared, detected_family <> "/")
-      detected == "application/zip" -> String.starts_with?(declared, @zip_based_prefixes)
+      true -> in_container?(detected, declared) or same_kind?(detected, declared)
+    end
+  end
+
+  defp same_kind?(detected, declared) do
+    [family | _] = String.split(detected, "/")
+
+    cond do
+      family in @media_families -> String.starts_with?(declared, family <> "/")
+      zip?(detected) -> zip?(declared) or String.starts_with?(declared, @zip_based_prefixes)
       true -> xml?(detected) and xml?(declared)
     end
   end
+
+  defp zip?(mime), do: mime == "application/zip" or in_container?(mime, "application/zip")
 
   defp xml?(mime), do: mime in ["application/xml", "text/xml"]
 
