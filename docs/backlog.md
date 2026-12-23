@@ -64,10 +64,10 @@ Database (`docs/ideas/db-performance.md`):
 - Measure how close real rows (photos with EXIF, long names) come to the
   TOAST threshold: the heavy test row is 1,992 bytes against 2,032.
 
-0.11:
+0.12:
 - The app's own images through the library, by key, with a repeatable
-  sync (`docs/ideas/system-assets.md`, Mike 2026-10-09).
-
+  sync (`docs/ideas/system-assets.md`, Mike 2026-10-09; moved from 0.11 on
+  2026-12-23).
 
 ## Parking lot
 

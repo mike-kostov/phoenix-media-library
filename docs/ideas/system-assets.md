@@ -1,6 +1,6 @@
 # Idea: the app's own images through the library
 
-Captured 2026-10-09 (Mike), during an app's upgrade to 0.10. For 0.11.
+Captured 2026-10-09 (Mike), during an app's upgrade to 0.10. For 0.12.
 
 ## Problem
 
