@@ -21,7 +21,18 @@ if Code.ensure_loaded?(Image) do
     # made from the image are then those of the photo as shown.
     @impl true
     def open(path) do
-      with {:ok, image} <- Image.open(path), do: upright(image)
+      with {:ok, image} <- open_file(path), do: upright(image)
+    end
+
+    @doc false
+    # Image.open/1 takes what follows a "[" for options, also in photo[1].jpg.
+    @spec open_file(Path.t()) :: {:ok, VipsImage.t()} | {:error, term()}
+    def open_file(path) do
+      if String.contains?(path, "[") do
+        with {:ok, content} <- File.read(path), do: VipsImage.new_from_buffer(content)
+      else
+        Image.open(path)
+      end
     end
 
     defp upright(image) do
