@@ -682,6 +682,20 @@ defmodule PhxMediaLibrary do
   defdelegate update_custom_properties(media, properties), to: Media
 
   @doc """
+  Set the point of an image that its cropped conversions keep, as fractions of
+  the width and height from the top left, and make them again in the
+  background; `nil` removes it. See `PhxMediaLibrary.Media.set_focal_point/2`.
+
+  ## Examples
+
+      {:ok, media} = PhxMediaLibrary.set_focal_point(media, {0.3, 0.2})
+
+  """
+  @spec set_focal_point(Media.t(), {number(), number()} | nil) ::
+          {:ok, Media.t()} | {:error, {:invalid_focal_point, term()} | :not_found | term()}
+  defdelegate set_focal_point(media, point), to: Media
+
+  @doc """
   Set a media item's alt text; `nil` removes it. See
   `PhxMediaLibrary.Media.update_alt_text/2`.
 

@@ -42,9 +42,10 @@ defmodule PhxMediaLibrary.UrlGenerator do
   `Cache-Control` by default (`cache_control_for_vsn_requests`); on S3, set
   the disk's `cache_control:` option.
 
-  The fingerprint comes from the original's checksum, so files regenerated
-  in place (`mix phx_media_library.doctor --rebuild`) keep their URL: purge
-  your CDN after a rebuild.
+  The fingerprint comes from the original's checksum, and for a conversion also
+  from the focal point its file was made with. Files regenerated in place
+  (`mix phx_media_library.doctor --rebuild`) keep their URL: purge your CDN
+  after a rebuild.
 
       # Regular URL
       PhxMediaLibrary.url(media)
@@ -147,7 +148,7 @@ defmodule PhxMediaLibrary.UrlGenerator do
   defp do_url(%Media{} = media, conversion, opts) do
     opts = with_download_name(opts, media)
     path = variant_path(media, conversion, opts[:width]) || served_path(media, conversion)
-    url_for_path(media, path, opts)
+    url_for_path(media, path, [conversion: conversion] ++ opts)
   end
 
   # Downloads are named after the uploaded file, not the stored one.
@@ -198,8 +199,9 @@ defmodule PhxMediaLibrary.UrlGenerator do
 
   ## Options
 
-  Those of `url/3`, except `:width`; and `:cache_bust_checksum`, a checksum
-  to use for the fingerprint in place of the media's.
+  Those of `url/3`, except `:width`; `:conversion`, the conversion the file
+  belongs to; and `:cache_bust_checksum`, a checksum to use for the fingerprint
+  in place of the media's.
 
   ## Examples
 
@@ -211,11 +213,27 @@ defmodule PhxMediaLibrary.UrlGenerator do
   def url_for_path(%Media{} = media, path, opts \\ []) do
     {checksum, opts} = Keyword.pop(opts, :cache_bust_checksum)
     {cache_bust, opts} = Keyword.pop(opts, :cache_bust, false)
+    {conversion, opts} = Keyword.pop(opts, :conversion)
 
     media.disk
     |> Config.storage_adapter()
     |> StorageWrapper.url(path, Keyword.delete(opts, :width))
-    |> maybe_add_cache_bust(checksum || media.checksum, cache_bust || checksum != nil)
+    |> maybe_add_cache_bust(
+      checksum || fingerprint(media, conversion),
+      cache_bust || checksum != nil
+    )
+  end
+
+  # A focal point changes cropped conversions, under the same names. It counts
+  # once their files are made with it: a new URL that still gives the old file
+  # would keep it in caches.
+  defp fingerprint(%Media{checksum: checksum} = media, conversion) do
+    crops = (media.custom_properties || %{})["cropped_at"]
+
+    case is_binary(checksum) and is_map(crops) and crops[to_string(conversion)] do
+      [x, y] -> Media.compute_checksum("#{checksum}|#{x}|#{y}")
+      _none -> checksum
+    end
   end
 
   @doc """

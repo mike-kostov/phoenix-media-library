@@ -55,7 +55,8 @@ media = PhxMediaLibrary.to_collection!(adder, :images)
 | `{:content_type_mismatch, detected, declared}` | The content doesn't match the type its extension declares |
 | `{:image_too_large, pixels, max}` | The image has more pixels than `:max_pixels` allows |
 | `{:image_too_narrow, actual, min}`, `{:image_too_short, actual, min}`, `{:image_too_wide, actual, max}`, `{:image_too_tall, actual, max}` | The image is outside the collection's `:min_width`, `:min_height`, `:max_width` or `:max_height` |
-| `{:reserved_properties, keys}` | The custom properties set keys that name the library's own files, such as `webp` or `avif` |
+| `{:reserved_properties, keys}` | The custom properties set keys that name the library's own files, such as `webp` or `avif`, or `focal_point` |
+| `{:invalid_focal_point, value}` | The point isn't `{x, y}` with both from 0 to 1 |
 | `{:download_failed, reason}` | `add_from_url/3` couldn't fetch the file |
 | `:not_found` | The media record, or a direct upload's stored object, doesn't exist |
 | `{:partial, saved, failed}` | Some uploads in `consume_media/5` failed; `saved` were stored |

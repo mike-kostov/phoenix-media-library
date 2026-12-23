@@ -26,7 +26,12 @@ defmodule PhxMediaLibrary.ImageProcessor do
   """
   @callback open(path :: String.t()) :: {:ok, image()} | {:error, term()}
 
-  @doc "Apply a conversion to an image."
+  @doc """
+  Apply a conversion to an image. `conversion.crop` says what a conversion that
+  fills its box keeps, when it isn't the middle: the conversion's `crop:`, or
+  the image's focal point as `{x, y}`
+  (see `PhxMediaLibrary.set_focal_point/2`).
+  """
   @callback apply_conversion(image(), Conversion.t()) :: {:ok, image()} | {:error, term()}
 
   @doc """

@@ -62,6 +62,16 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
   stored stay as they are.
 
 ### Added
+- **Focal points.** `set_focal_point(media, {0.3, 0.2})` keeps that point of an
+  image in its cropped conversions (`fit: :cover` or `:crop`), and makes them
+  again in the background; `nil` removes it. For every image, a conversion's
+  `crop:` says what is kept: `:center`, `:attention` (what draws the eye),
+  `:entropy` (the most detail) or a point. Without them conversions are cut
+  from the middle, as before. `cache_bust: true` gives the conversions a new
+  URL once they are made with the new point. Custom image processors find the
+  point in `conversion.crop`. The point is in
+  `custom_properties["focal_point"]`, which `update_custom_properties/2` now
+  refuses to set.
 - Private images can be shown in responsive sizes. `srcset/4` takes the
   options of `url/3`, and the image components, `<.media_video>`,
   `<.media_gallery>` and `MediaLive` take them as `url_opts`, such as

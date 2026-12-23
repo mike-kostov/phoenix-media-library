@@ -69,6 +69,14 @@ Found with spec 06 (2026-12-22):
   such as a `.heics` sequence, are detected as `video/mp4`, so an image
   collection refuses them.
 
+Found with spec 08 (2026-12-23):
+- libvips remembers files it has opened by name. When a stored conversion on
+  a local disk is read by a repair, replaced, and read by a repair again in
+  the same running app, the second one gets the old picture. Making
+  conversions isn't affected, as it reads its own temporary files. libvips
+  has `revalidate: true` for it, which `Image.open/2` doesn't accept (image
+  1.3.0) and `Vix.Vips.Image.new_from_file/2` does.
+
 Database (`docs/ideas/db-performance.md`):
 - Retest fillfactor on the media table with the 0.10 write pattern: the
   100k rerun saw HOT updates at 20/s fall from 80% to 36–58%, as the

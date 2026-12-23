@@ -54,9 +54,27 @@ defmodule PhxMediaLibrary.Conversions do
       # ended go into one final update (spec 02, C4 and F6).
       fresh ->
         with {:ok, media} <- start(fresh) do
-          {changes, result} = run(media, conversions)
-          finish(media, changes, result)
+          result = run_and_finish(media, conversions)
+          follow_focal_point(media, conversions, result)
         end
+    end
+  end
+
+  defp run_and_finish(media, conversions) do
+    {changes, result} = run(media, conversions)
+    finish(media, changes, result)
+  end
+
+  # The focal point may have been set while this ran, and the job that was
+  # queued for it may have ended first: the files are then the old ones. After
+  # a failure all are made again, so its status isn't lost.
+  defp follow_focal_point(media, conversions, result) do
+    with [_ | _] = cropped <- Enum.filter(conversions, &Conversion.cropped?/1),
+         %Media{} = now <- Config.repo().get(Media, media.id),
+         true <- Media.focal_point(now) != Media.focal_point(media) do
+      process(now, if(result == :ok, do: cropped, else: conversions))
+    else
+      _nothing_changed -> result
     end
   end
 
@@ -186,10 +204,13 @@ defmodule PhxMediaLibrary.Conversions do
               into: %{},
               do: {to_string(conversion.name), recorded}
 
+        made = for {{conversion, _, _}, {:ok, _}} <- Enum.zip(plans, results), do: conversion
+
         # The responsive variants and placeholders go into the same struct
         # (`write: false`), so the job writes the row once (spec 02, C4).
         derived =
           %{media | generated_conversions: Map.merge(media.generated_conversions, generated)}
+          |> Map.put(:custom_properties, with_crops(media, made))
           |> derive(&maybe_generate_responsive_for_conversions(&1, results, dir))
           |> derive(&generate_placeholders(&1, results, original_path, dir))
 
@@ -233,7 +254,11 @@ defmodule PhxMediaLibrary.Conversions do
     with {:ok, image} <- processor.open(original_path),
          {:ok, _} <- process_conversion(media, image, plan, tools) do
       updated = Map.put(media.generated_conversions, to_string(conversion.name), recorded)
-      record(media, generated_conversions: updated)
+
+      record(media,
+        generated_conversions: updated,
+        custom_properties: with_crops(media, [conversion])
+      )
     end
   end
 
@@ -284,7 +309,8 @@ defmodule PhxMediaLibrary.Conversions do
       previous_paths = previous_paths(media, conversion)
 
       result =
-        with {:ok, converted} <- processor.apply_conversion(image, conversion),
+        with {:ok, converted} <-
+               processor.apply_conversion(image, with_focal_point(conversion, media)),
              :ok <- store_formats(converted, Enum.zip(formats, paths), conversion, tools) do
           # Rebuilt in other formats: the old files are no longer owned.
           Enum.each(previous_paths -- paths, &StorageWrapper.delete(storage, &1))
@@ -301,6 +327,34 @@ defmodule PhxMediaLibrary.Conversions do
 
       {result, stop_metadata}
     end)
+  end
+
+  # The custom properties, with the point each conversion in `made` was cropped
+  # around: its URL gets a new fingerprint when the file is new, not when the
+  # point is set (UrlGenerator.url_for_path/3).
+  defp with_crops(media, made) do
+    properties = media.custom_properties || %{}
+
+    crops =
+      Enum.reduce(made, properties["cropped_at"] || %{}, fn conversion, crops ->
+        case Conversion.cropped?(conversion) && Media.focal_point(media) do
+          {x, y} -> Map.put(crops, to_string(conversion.name), [x, y])
+          _none -> Map.delete(crops, to_string(conversion.name))
+        end
+      end)
+
+    if crops == %{},
+      do: Map.delete(properties, "cropped_at"),
+      else: Map.put(properties, "cropped_at", crops)
+  end
+
+  # The image's own point wins over the conversion's crop:.
+  defp with_focal_point(conversion, media) do
+    point = Media.focal_point(media)
+
+    if point && Conversion.cropped?(conversion),
+      do: %{conversion | crop: point},
+      else: conversion
   end
 
   # The resized image, saved in each format to its path. A format's own

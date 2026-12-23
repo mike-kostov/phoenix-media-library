@@ -144,6 +144,14 @@ if Code.ensure_loaded?(Image) do
     defp maybe_resize(image, %{width: nil, height: h}),
       do: Image.thumbnail(image, @unbounded, height: h)
 
+    defp maybe_resize(image, %{width: w, height: h, fit: fit, crop: {x, y}})
+         when fit in [:cover, :crop],
+         do: crop_around(image, {w, h}, {x, y})
+
+    defp maybe_resize(image, %{width: w, height: h, fit: fit, crop: crop})
+         when fit in [:cover, :crop] and crop in [:attention, :entropy],
+         do: Image.thumbnail(image, w, height: h, fit: :cover, crop: crop)
+
     defp maybe_resize(image, %{width: w, height: h, fit: :crop}) do
       Image.thumbnail(image, w, height: h, fit: :cover, crop: :center)
     end
@@ -156,6 +164,22 @@ if Code.ensure_loaded?(Image) do
     defp maybe_resize(image, %{width: w, height: h}) do
       Image.thumbnail(image, w, height: h)
     end
+
+    # Scaled to cover the box, then cut out with the point as near its middle
+    # as the edges allow.
+    defp crop_around(image, {width, height}, {x, y}) do
+      scale = max(width / Image.width(image), height / Image.height(image))
+      full_width = max(width, round(Image.width(image) * scale))
+      full_height = max(height, round(Image.height(image) * scale))
+
+      with {:ok, full} <- Image.thumbnail(image, full_width, height: full_height, fit: :fill) do
+        left = start(x, width, full_width)
+        Image.crop(full, left, start(y, height, full_height), width, height)
+      end
+    end
+
+    defp start(point, size, full),
+      do: round(point * full - size / 2) |> max(0) |> min(full - size)
 
     defp maybe_set_quality({:ok, image}, %{quality: nil}), do: {:ok, image}
     defp maybe_set_quality({:ok, image}, %{quality: _quality}), do: {:ok, image}

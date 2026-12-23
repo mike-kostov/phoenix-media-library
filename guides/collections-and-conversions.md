@@ -250,6 +250,7 @@ convert :name,
   width: 150,              # Target width in pixels
   height: 150,             # Target height in pixels
   fit: :cover,             # Resize strategy (see table below)
+  crop: :attention,        # What fit: :cover keeps (see Focal points)
   quality: 85,             # JPEG/WebP quality (1-100)
   format: :webp,           # Output format (:jpg, :png, :webp, :avif, or :original)
   formats: [:avif, :webp], # Or several, in priority order (see Formats)
@@ -300,7 +301,79 @@ Conversions made before you change `formats:` keep their files until
 | `:contain` | Fit within dimensions, maintaining aspect ratio |
 | `:cover` | Cover dimensions, cropping if necessary |
 | `:fill` | Stretch to fill dimensions exactly |
-| `:crop` | Crop to exact dimensions from center |
+| `:crop` | Crop to exact dimensions, from the center unless `crop:` or a [focal point](#focal-points) says otherwise |
+
+### Focal points
+
+A conversion that fills a box (`fit: :cover` or `:crop`, with a width and a
+height) cuts off what doesn't fit. By default it keeps the middle, which can
+cut off a face near the edge. `crop:` keeps something else, for every image:
+
+```elixir
+convert :thumb, width: 150, height: 150, fit: :cover, crop: :attention
+```
+
+| `crop:` | Kept |
+|---|---|
+| `:center` | The middle (default) |
+| `:attention` | The part that draws the eye: skin tones, strong colors, detail |
+| `:entropy` | The part with the most detail |
+| `{x, y}` | That point, as fractions of the width and height from the top left: `{0.5, 0.0}` keeps the top |
+
+`:attention` is a guess, so try it on your own pictures. For one image, let a
+person choose the point. It wins over `crop:`:
+
+```elixir
+{:ok, media} = PhxMediaLibrary.set_focal_point(media, {0.3, 0.2})
+{:ok, media} = PhxMediaLibrary.set_focal_point(media, nil)   # back to crop:
+```
+
+The cropped conversions are then made again in the background. Their files
+keep their names, so a browser may show the old one: use `cache_bust: true` in
+their URLs (`url_opts={[cache_bust: true]}` on the components). Their
+fingerprint changes when the new files are there, so load the media again after
+its [job is done](liveview.md#processing-status).
+
+In LiveView, a click on the image can give the point. This small hook sends it
+as fractions:
+
+```javascript
+Hooks.FocalPoint = {
+  mounted() {
+    this.el.addEventListener("click", e => {
+      const box = this.el.getBoundingClientRect()
+      this.pushEvent("focal_point", {
+        x: (e.clientX - box.left) / box.width,
+        y: (e.clientY - box.top) / box.height
+      })
+    })
+  }
+}
+```
+
+```elixir
+def handle_event("focal_point", %{"x" => x, "y" => y}, socket) do
+  case PhxMediaLibrary.set_focal_point(socket.assigns.photo, {x, y}) do
+    {:ok, photo} -> {:noreply, assign(socket, :photo, photo)}
+    {:error, _reason} -> {:noreply, put_flash(socket, :error, "Could not save the point")}
+  end
+end
+```
+
+Put the hook on an `<img>` that shows the whole picture, not a cropped one.
+Copies and moves keep the point. After changing `crop:` in a model, rebuild the
+conversions ([below](#regenerating-conversions)).
+
+If CSS crops the image (`object-fit: cover`), give the browser the same point,
+with `PhxMediaLibrary.Media.focal_point/1`. It keeps the point in view, though
+not as close to the middle:
+
+```elixir
+def object_position(media) do
+  with {x, y} <- PhxMediaLibrary.Media.focal_point(media),
+       do: "object-position: #{x * 100}% #{y * 100}%"
+end
+```
 
 ### Phone photos and their metadata
 
