@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   path is a temporary one; `consume_media/4` and `MediaLive` do. A collection
   that lists the container's type to take these files still does. Media
   already stored keeps its type and name.
+- **The doctor reports a file that is gone while copies of it remain**, as the
+  new error `:missing_original`. When the original, and the WebP in its place,
+  were lost but a conversion or a smaller size was left, it said "no issues".
+  Only a backup brings such a file back, so no repair touches it. With
+  `--strict`, the doctor now exits with 1 for them.
 
 ## [0.11.0] - 2026-12-23
 

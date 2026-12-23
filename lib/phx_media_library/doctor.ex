@@ -40,7 +40,7 @@ defmodule PhxMediaLibrary.Doctor do
   - `:orphans`: media of deleted parent records, per type (`nil` when not checked)
   - `:unknown_types`: mediable types with no model to check orphans against
   - `:backlog`: soft-deleted media older than 30 days (`nil` when soft deletes are off or not checked)
-  - `:errors`: kinds of error found (no files, checksum mismatches, orphans)
+  - `:errors`: kinds of error found (no files, lost originals, checksum mismatches, orphans)
   """
   @type report :: %{
           checked: non_neg_integer(),
