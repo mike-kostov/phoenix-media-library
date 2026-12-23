@@ -33,7 +33,6 @@ defmodule PhxMediaLibrary.Pipeline do
     Avif,
     Config,
     Conversions,
-    DocumentRenderer,
     FileMetadata,
     FileName,
     LocalSource,
@@ -63,11 +62,14 @@ defmodule PhxMediaLibrary.Pipeline do
   @spec metadata(Media.t(), keyword()) :: result()
   def metadata(%Media{} = media, opts \\ []) do
     # The file itself, not a PDF's first page, as on upload.
-    if opts[:source] || original_exists?(media) do
-      file = &extract(media, &1, fn _media, metadata -> [metadata: metadata] end)
-      if path = opts[:source], do: file.(path), else: LocalSource.with_path(media, nil, file)
-    else
-      LocalSource.with_source(media, &extract(media, &1, fn m, meta -> from_webp(m, meta) end))
+    file = &extract(media, &1, fn _media, metadata -> [metadata: metadata] end)
+
+    cond do
+      path = opts[:source] -> file.(path)
+      original_exists?(media) -> LocalSource.with_path(media, nil, file)
+      # Its poster says nothing of the video.
+      Media.video?(media) -> {:error, :not_found}
+      true -> LocalSource.with_source(media, &extract(media, &1, fn m, d -> from_webp(m, d) end))
     end
   end
 
@@ -480,7 +482,7 @@ defmodule PhxMediaLibrary.Pipeline do
       kind == false ->
         {:skip, :disabled}
 
-      not DocumentRenderer.image_source?(media.mime_type) ->
+      not Media.image_source?(media) ->
         {:skip, :not_image}
 
       true ->
@@ -591,6 +593,73 @@ defmodule PhxMediaLibrary.Pipeline do
 
   defp responsive_key(nil), do: "original"
   defp responsive_key(conversion), do: to_string(conversion)
+
+  @doc """
+  Store a frame of a video as its poster, which `PhxMediaLibrary.poster_url/2`
+  gives the URL of and its conversions and placeholder are made from (see
+  `conversions/2` and `placeholder/2`, which don't run here).
+
+  The frame is at a tenth of the video, at most 5 seconds in. It needs a video
+  processor, FFmpeg by default (see `PhxMediaLibrary.VideoProcessor`).
+
+  ## Options
+
+    * `:source`: a local copy of the video, to avoid fetching it
+    * `:write`: `false` to return the change instead of saving it
+
+  ## Examples
+
+      {:ok, media} = PhxMediaLibrary.Pipeline.poster(media)
+      {:skip, :not_video} = PhxMediaLibrary.Pipeline.poster(photo)
+
+  """
+  @spec poster(Media.t(), keyword()) :: result()
+  def poster(%Media{} = media, opts \\ []) do
+    processor = Config.video_processor()
+
+    cond do
+      not Media.video?(media) ->
+        {:skip, :not_video}
+
+      not processor.available?() ->
+        {:skip, :no_video_processor}
+
+      true ->
+        extract = &processor.extract_poster(&1, poster_offset(media))
+
+        result =
+          case opts[:source] do
+            nil -> LocalSource.with_path(media, nil, extract)
+            path -> extract.(path)
+          end
+
+        with {:ok, jpeg} <- result, do: store_poster(media, jpeg, opts)
+    end
+  end
+
+  defp poster_offset(media) do
+    duration =
+      case (media.metadata || %{})["duration"] do
+        seconds when is_number(seconds) -> seconds
+        text when is_binary(text) -> with({seconds, _} <- Float.parse(text), do: seconds)
+        _ -> 0.0
+      end
+
+    if is_number(duration), do: min(duration * 0.1, 5.0) |> max(0.0), else: 0.0
+  end
+
+  # Its URL is made when it is shown (UrlGenerator.poster_url/2).
+  defp store_poster(media, jpeg, opts) do
+    path = media |> PathGenerator.relative_path(nil) |> Path.dirname() |> Path.join("poster.jpg")
+
+    with :ok <- media.disk |> Config.storage_adapter() |> StorageWrapper.put(path, jpeg) do
+      images = media.responsive_images || %{}
+
+      # A conversion called :poster has its sizes there too.
+      entry = Map.merge(images["poster"] || %{}, %{"path" => path}) |> Map.delete("url")
+      replace(media, [responsive_images: Map.put(images, "poster", entry)], opts)
+    end
+  end
 
   @doc """
   Make the image's BlurHash and store it in `responsive_images["blurhash"]`,

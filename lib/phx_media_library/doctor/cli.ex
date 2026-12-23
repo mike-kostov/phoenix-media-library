@@ -40,6 +40,7 @@ defmodule PhxMediaLibrary.Doctor.CLI do
     reextract: [:missing_metadata],
     rename: [:needs_rename],
     regenerate: [
+      :missing_poster,
       :missing_webp,
       :missing_avif,
       :missing_conversions,
@@ -56,6 +57,7 @@ defmodule PhxMediaLibrary.Doctor.CLI do
     no_files: "Media with no files left",
     checksum_mismatch: "Checksum mismatch",
     missing_conversions: "Missing conversions",
+    missing_poster: "Lost video poster",
     missing_webp: "Missing WebP",
     missing_avif: "Missing AVIF",
     missing_placeholder: "Missing placeholder",
@@ -71,6 +73,7 @@ defmodule PhxMediaLibrary.Doctor.CLI do
     no_files: "--fix deletes these records",
     checksum_mismatch: "restore these files from a backup",
     missing_conversions: "--regenerate",
+    missing_poster: "--regenerate",
     missing_webp: "--regenerate",
     missing_avif: "--regenerate",
     missing_placeholder: "--regenerate",
@@ -164,6 +167,7 @@ defmodule PhxMediaLibrary.Doctor.CLI do
         collection: opts[:collection],
         disk: opts[:disk],
         deep: opts[:deep] == true,
+        rebuild: if(opts[:rebuild], do: rebuild_targets(opts), else: []),
         files: !opts[:skip_files],
         orphans: !opts[:skip_orphans] and is_nil(opts[:id]),
         backlog: is_nil(opts[:id])
@@ -257,7 +261,7 @@ defmodule PhxMediaLibrary.Doctor.CLI do
 
     plan =
       repair_plan(report, repairs) ++
-        for(what <- rebuild, do: {"Rebuild #{what}", rebuild_count(report, what)})
+        for(what <- rebuild, do: {"Rebuild #{what}", Map.get(report.rebuild, what, 0)})
 
     plan = Enum.reject(plan, fn {_label, count} -> count == 0 end)
 
@@ -285,9 +289,6 @@ defmodule PhxMediaLibrary.Doctor.CLI do
         count,
         do: {"Repair: #{@labels[kind]}", count}
   end
-
-  defp rebuild_count(report, :videos), do: report.videos
-  defp rebuild_count(report, _derivative), do: report.images
 
   defp rebuild_targets(opts) do
     case opts[:only] do

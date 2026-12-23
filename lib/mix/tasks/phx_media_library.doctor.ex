@@ -50,7 +50,7 @@ defmodule Mix.Tasks.PhxMediaLibrary.Doctor do
   ## Repairs
 
       --regenerate      Create missing conversions, WebP, AVIF, responsive
-                        variants and placeholders
+                        variants, placeholders and video posters
       --reextract       Extract missing metadata (dimensions, EXIF)
       --rename          Move files to their collection's file_naming
                         (URLs change; old links will 404)
@@ -64,7 +64,8 @@ defmodule Mix.Tasks.PhxMediaLibrary.Doctor do
                         default all of these). Three more run only when
                         named: originals (removes from the stored originals
                         what strip_metadata: says, which can't be undone),
-                        videos (their metadata; downloads each video from S3)
+                        videos (their metadata and poster; downloads each
+                        video from S3)
                         and conversions_disk (moves conversions to the disk
                         now set for them)
         --conversion    With --rebuild: only this conversion (repeatable)

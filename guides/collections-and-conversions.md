@@ -289,7 +289,7 @@ come in the same formats, and a `formats:` list you set also makes the
 original's AVIF and WebP copies ([WebP](#webp-conversion), [AVIF](#avif)),
 unless the collection says `webp: false` or `avif: false`. The default is
 `[:webp]`; `:original` is the uploaded file's format, and `avif: true` is
-short for `[:avif, :webp]`. SVGs, PDFs and other files libvips can't
+short for `[:avif, :webp]`. SVGs and other files libvips can't
 convert keep their own format.
 
 Conversions made before you change `formats:` keep their files until
@@ -482,6 +482,47 @@ first one it finds (`PhxMediaLibrary.DocumentRenderer`). Without either,
 PDFs are stored as before, without conversions, and a warning is logged
 once. A PDF's conversions follow `formats:` like an image's, with
 `:original` meaning PNG. The PDF itself gets no responsive variants.
+
+### Video thumbnails
+
+With FFmpeg installed, a video gets a poster: a frame from the first seconds,
+in the video's size. The collection's conversions and the placeholder are made
+from it in the background, so videos show in galleries like images. The video
+itself is what `url/2` returns.
+
+```elixir
+media_collections do
+  collection :clips, accepts: ~w(video/mp4 video/webm) do
+    convert :thumb, width: 300, height: 170, fit: :cover
+  end
+end
+```
+
+```heex
+<.media_gallery id="clips" media={@streams.clips} conversion={:thumb} />
+<.media_video media={clip} />
+```
+
+`url(clip, :thumb)` is the video's own URL while there is no `:thumb`, as for
+any missing conversion, and an `<img>` can't show that. The gallery shows an
+icon until then. In your own markup, and before `<.media_img>`, ask first:
+
+```heex
+<.media_img :if={PhxMediaLibrary.Media.has_conversion?(clip, :thumb)} media={clip} conversion={:thumb} />
+```
+
+Formats follow `formats:`, with `:original` meaning JPEG. Focal points and
+`conversions_disk:` work as for images. Without FFmpeg (`ffmpeg` and `ffprobe`
+on the `PATH`), or when no frame can be read, a video is stored without them.
+Videos [sent straight to S3](storage.md#direct-uploads-to-s3) aren't
+downloaded, so they get none either, until you run the second command here:
+
+```bash
+# videos that have a poster
+mix phx_media_library.doctor --regenerate
+# videos without one: downloads each video whole into memory from S3
+mix phx_media_library.doctor --rebuild --only videos,conversions,placeholders
+```
 
 ## Checksum & integrity verification
 

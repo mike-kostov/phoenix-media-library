@@ -3,7 +3,8 @@ defmodule PhxMediaLibrary.VideoProcessor do
   Behaviour for video processing adapters.
 
   PhxMediaLibrary uses video processors to extract metadata (duration,
-  codec, fps, dimensions) and generate poster frames from video files.
+  codec, fps, dimensions) and generate poster frames from video files. A
+  video's conversions are made from its poster.
 
   ## Built-in Adapters
 

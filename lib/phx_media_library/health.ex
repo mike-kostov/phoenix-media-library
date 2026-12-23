@@ -18,6 +18,7 @@ defmodule PhxMediaLibrary.Health do
   |--------------------------------|------------|-------------------------------|
   | `:no_files`                    | error      | delete the record (`--fix`)   |
   | `:checksum_mismatch`           | error      | none, restore from backup     |
+  | `:missing_poster`              | repairable | `Pipeline.poster/2`           |
   | `{:missing_conversions, names}`| repairable | `Pipeline.conversions/2`      |
   | `:missing_webp`                | repairable | `Pipeline.webp/2`             |
   | `:missing_avif`                | repairable | `Pipeline.avif/2`             |
@@ -32,14 +33,14 @@ defmodule PhxMediaLibrary.Health do
   Missing derivatives are only reported when there is something to
   rebuild them from: the original, or the served WebP when
   `keep_original: false` deleted the original (spec 02, B14). A missing
-  WebP needs the original.
+  WebP needs the original. A video's poster is reported when it is lost, not
+  when the video never had one.
   """
 
   import Ecto.Query
 
   alias PhxMediaLibrary.{
     Config,
-    DocumentRenderer,
     Media,
     Model,
     ModelRegistry,
@@ -53,6 +54,7 @@ defmodule PhxMediaLibrary.Health do
   @type issue ::
           :no_files
           | :checksum_mismatch
+          | :missing_poster
           | {:missing_conversions, [String.t()]}
           | :missing_webp
           | :missing_avif
@@ -91,10 +93,19 @@ defmodule PhxMediaLibrary.Health do
       [:no_files]
     else
       original? = PathGenerator.relative_path(media, nil) in present
-      source? = original? or (media.custom_properties || %{})["webp"] in present
+
+      poster = poster_issue(media, present, original?)
+
+      # What new files are made from (LocalSource.with_source/2). A lost poster
+      # is made again first.
+      source? =
+        if Media.video?(media),
+          do: poster != nil or Media.poster_path(media) in present,
+          else: original? or (media.custom_properties || %{})["webp"] in present
 
       [
         checksum_issue(media, opts),
+        poster,
         conversions_issue(media, present, source?),
         webp_issue(media, present, original?),
         avif_issue(media, present, source?),
@@ -149,6 +160,7 @@ defmodule PhxMediaLibrary.Health do
   def repair(%Media{} = media, {:missing_conversions, names}),
     do: Pipeline.conversions(media, only: names)
 
+  def repair(media, :missing_poster), do: Pipeline.poster(media)
   def repair(media, :missing_webp), do: Pipeline.webp(media)
   def repair(media, :missing_avif), do: Pipeline.avif(media)
   def repair(media, :missing_placeholder), do: Pipeline.placeholder(media)
@@ -230,8 +242,16 @@ defmodule PhxMediaLibrary.Health do
        do: :checksum_mismatch
   end
 
+  defp poster_issue(media, present, original?) do
+    poster = Media.poster_path(media)
+
+    if original? and Media.video?(media) and poster != nil and poster not in present and
+         Config.video_processor().available?(),
+       do: :missing_poster
+  end
+
   defp conversions_issue(media, present, true = _source?) do
-    if DocumentRenderer.image_source?(media.mime_type) do
+    if Media.image_source?(media) do
       missing =
         media
         |> Model.conversions(media.collection_name)
@@ -273,7 +293,7 @@ defmodule PhxMediaLibrary.Health do
   defp avif_issue(_media, _present, false), do: nil
 
   defp placeholder_issue(media, true = _source?) do
-    if DocumentRenderer.image_source?(media.mime_type) and
+    if Media.image_source?(media) and
          Model.placeholder(media, media.collection_name) != false do
       case get_in(media.responsive_images || %{}, ["original", "placeholder"]) do
         nil -> :missing_placeholder
