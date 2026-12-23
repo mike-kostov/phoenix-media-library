@@ -4,12 +4,14 @@ This guide walks you through installing PhxMediaLibrary, configuring storage, an
 
 ## Installation
 
+PhxMediaLibrary needs Elixir 1.20 or later.
+
 Add `phx_media_library` to your dependencies in `mix.exs`:
 
 ```elixir
 def deps do
   [
-    {:phx_media_library, "~> 0.10"},
+    {:phx_media_library, "~> 0.11"},
 
     # Optional: Image processing (requires libvips)
     {:image, "~> 1.3"},

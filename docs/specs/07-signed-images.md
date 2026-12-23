@@ -1,6 +1,6 @@
 # Spec 07: Signed URLs for responsive images and posters
 
-Status: for 0.11.0, asked for by Mike on 2026-12-23.
+Status: done for 0.11.0, asked for by Mike on 2026-12-23.
 
 `signed_url/3` signs one file. `srcset/3`, the image components and the video
 player can't, so a private image is shown in one size only, and a private

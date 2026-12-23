@@ -1,6 +1,6 @@
 # Spec 10: Conversions for videos
 
-Status: for 0.11.0, asked for by Mike on 2026-12-23.
+Status: done for 0.11.0, asked for by Mike on 2026-12-23.
 
 A video gets one picture, a poster frame in full size, when FFmpeg is
 installed. The conversions its collection declares are skipped, so a list of

@@ -1,6 +1,6 @@
 # Spec 09: A disk of their own for conversions
 
-Status: for 0.11.0, asked for by Mike on 2026-12-23.
+Status: done for 0.11.0, asked for by Mike on 2026-12-23.
 
 All files of a media item are on one disk. An app that sells photos, or keeps
 them on cheap storage, wants the originals in a private bucket and the

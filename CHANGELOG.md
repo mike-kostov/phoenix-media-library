@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-23
+
 Upgrading from 0.10: update Elixir and `image`, and declare every collection
 you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
 
@@ -68,7 +70,8 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
   Imported videos get a poster too. If you don't want them, leave videos out of
   the conversion's `collections:`, and set `placeholder: false` on theirs. For
   videos already stored, `doctor --regenerate` makes the conversions from their
-  poster, and `doctor --rebuild --only videos` makes missing posters first.
+  poster, and `doctor --rebuild --only videos` makes missing posters first. The
+  doctor also reports posters whose file is gone (`:missing_poster`).
 - **Focal points.** `set_focal_point(media, {0.3, 0.2})` keeps that point of an
   image in its cropped conversions (`fit: :cover` or `:crop`), and makes them
   again in the background; `nil` removes it. For every image, a conversion's
@@ -85,8 +88,8 @@ you use; see [Upgrading to 0.11](guides/upgrading-to-0.11.md).
   full-size WebP and AVIF and its own responsive sizes. No migration: the disk
   is recorded in `custom_properties["conversions_disk"]`, which only the
   library sets. `doctor --rebuild --only conversions_disk` moves those of
-  stored media.
-  `Media.conversions_disk/1` and `Media.owned_files/1` say where the files are.
+  stored media. `Media.conversions_disk/1` and `Media.owned_files/1` say where
+  the files are.
 - Private images can be shown in responsive sizes. `srcset/4` takes the
   options of `url/3`, and the image components, `<.media_video>`,
   `<.media_gallery>` and `MediaLive` take them as `url_opts`, such as
@@ -1479,7 +1482,8 @@ explicitly before upgrading to 0.8.
   - `mix phx_media_library.clean` finds and removes orphaned files
   - `mix phx_media_library.gen.migration` generates custom migrations
 
-[Unreleased]: https://github.com/mike-kostov/phoenix-media-library/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/mike-kostov/phoenix-media-library/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/mike-kostov/phoenix-media-library/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/mike-kostov/phoenix-media-library/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/mike-kostov/phoenix-media-library/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/mike-kostov/phoenix-media-library/compare/v0.8.4...v0.9.0
