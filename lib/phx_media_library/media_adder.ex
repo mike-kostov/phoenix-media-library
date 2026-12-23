@@ -501,9 +501,9 @@ defmodule PhxMediaLibrary.MediaAdder do
          do: {:ok, config}
   end
 
-  defp validate_mime_type(%Collection{accepts: accepts}, file_info)
+  defp validate_mime_type(%Collection{accepts: accepts} = config, file_info)
        when is_list(accepts) and accepts != [] do
-    if file_info.mime_type in accepts do
+    if file_info.mime_type in accepts or container_listed?(file_info.mime_type, config) do
       :ok
     else
       {:error, {:invalid_mime_type, file_info.mime_type, accepts}}
@@ -511,6 +511,22 @@ defmodule PhxMediaLibrary.MediaAdder do
   end
 
   defp validate_mime_type(_config, _file_info), do: :ok
+
+  # Before 0.11.1 these files were stored with the type of their container, so
+  # collections may list that to take them.
+  defp container_listed?(type, %Collection{accepts: accepts})
+       when type in ["video/webm", "audio/webm"],
+       do: "video/x-matroska" in accepts
+
+  defp container_listed?(type, %Collection{accepts: accepts} = config) do
+    # A .xls was only taken without the check of its content.
+    unchecked = if config.verify_content_type == false, do: ["application/msword"], else: []
+
+    Enum.any?(
+      ["application/zip", "audio/ogg" | unchecked],
+      &(&1 in accepts and MimeDetector.in_container?(type, &1))
+    )
+  end
 
   defp validate_file_size(%Collection{max_size: max_size}, file_info)
        when is_integer(max_size) and max_size > 0 do
